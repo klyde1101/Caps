@@ -222,21 +222,29 @@ export class AppUpdates {
     return this.launchOperation;
   }
   async launchHelper() {
+    const { helper, record } = this.pending;
+    const resultPath = join(this.root, 'data/updates/result.json');
     try {
       await new Promise((resolve, reject) => {
         const child = this.spawnImpl(join(process.env.SystemRoot || 'C:\\Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'),
-          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', this.pending.helper, '-Record', this.pending.record],
-          // Keep CREATE_NO_WINDOW effective: DETACHED_PROCESS can make Windows
-          // PowerShell exit without running the script. unref still releases Caps.
+          ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helper, '-Record', record, '-AfterWindowClosed'],
           { windowsHide: true, stdio: 'ignore', shell: false });
         child.once('error', reject);
-        child.once('spawn', () => { child.unref(); resolve(); });
+        child.once('close', (code, signal) => {
+          if (code === 0) resolve();
+          else reject(new Error(signal ? `Installer stopped (${signal}).` : `Installer exited with code ${code}.`));
+        });
       });
       this.pending = undefined;
     } catch (error) {
-      const message = `Could not start the update installer: ${error.message}. Open Settings > Updates and check again to retry.`;
+      let reason = error.message;
+      try {
+        const result = JSON.parse((await readFile(resultPath, 'utf8')).replace(/^\uFEFF/, ''));
+        if (result.state === 'error' && result.record === record) reason = result.message;
+      } catch { /* PowerShell may have exited without recording an error. */ }
+      const message = `Could not install the update (${reason}). Open Settings > Updates and check again to retry.`;
       this.publish({ state: 'error', message });
-      await writeFile(join(this.root, 'data/updates/result.json'), JSON.stringify({ state: 'error', message }));
+      await writeFile(resultPath, JSON.stringify({ state: 'error', record, message }));
     }
   }
 }

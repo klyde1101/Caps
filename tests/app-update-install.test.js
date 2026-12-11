@@ -39,12 +39,14 @@ with zipfile.ZipFile(sys.argv[1],'w') as output:
     const record = join(updates, 'pending.json');
     const info = { schema: 1, runtimeRevision: 1, version: '1.0.1', root, archive,
       size: (await readFile(archive)).length, sha256: mode === 'corrupt' ? '0'.repeat(64) : digest,
-      runtimeDirectory: runtime, parentPid: 2147483647 };
+      runtimeDirectory: runtime, parentPid: mode === 'window-closed' ? process.pid : 2147483647 };
     await writeFile(record, JSON.stringify(info));
     const helper = join(updates, 'apply-update.ps1');
     await copyFile(new URL('../src/desktop/apply-update.ps1', import.meta.url), helper);
     const execute = async (path = record) => {
-      try { await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helper, '-Record', path], { windowsHide: true, timeout: 15000 }); return 0; }
+      const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', helper, '-Record', path];
+      if (mode === 'window-closed') args.push('-AfterWindowClosed');
+      try { await run('powershell.exe', args, { windowsHide: true, timeout: 15000 }); return 0; }
       catch (error) { return error.code; }
     };
     if (mode === 'damaged-status') await writeFile(join(updates, 'result.json'), '{incomplete');
@@ -67,6 +69,15 @@ test('update helper switches the launcher after staging and retains the previous
     assert.ok(owned.includes('dist\\old-runtime\\Caps.exe'));
     const result = JSON.parse((await readFile(join(root, 'data/updates/result.json'), 'utf8')).replace(/^\uFEFF/, ''));
     assert.equal(result.state, 'installed');
+  });
+});
+
+test('the shutdown helper installs before the parent process exits once its window is closed', { skip: !available }, async () => {
+  await fixture('window-closed', async (root, code) => {
+    const result = JSON.parse(await readFile(join(root, 'data/updates/result.json'), 'utf8'));
+    assert.equal(code, 0, result.message);
+    assert.equal(result.state, 'installed');
+    assert.equal(await readFile(join(root, 'Caps.exe'), 'utf8'), 'new launcher');
   });
 });
 

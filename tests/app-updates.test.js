@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { EventEmitter } from 'node:events';
-import { setTimeout } from 'node:timers/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AppUpdates, compareVersions, selectRelease, validateAssetUrl, validateUpdateManifest } from '../src/desktop/app-updates.js';
@@ -53,10 +52,13 @@ test('verified updates stage for normal exit, keep their manifest, and persist t
   const root = await mkdtemp(join(tmpdir(), 'caps-update-'));
   try {
     const { fetchImpl, requests } = fixture(); const spawned = [];
+    let announceLaunch;
+    const launched = new Promise(resolve => { announceLaunch = resolve; });
     const updates = new AppUpdates({ root, version: '1.0.0', fetchImpl, spawnImpl: (...args) => {
       spawned.push(args);
-      const child = new EventEmitter(); child.unref = () => {};
-      queueMicrotask(() => child.emit('spawn')); return child;
+      const child = new EventEmitter();
+      queueMicrotask(() => { child.emit('spawn'); announceLaunch(child); });
+      return child;
     } });
     await updates.initialize();
     const result = await updates.check();
@@ -64,7 +66,15 @@ test('verified updates stage for normal exit, keep their manifest, and persist t
     const pending = JSON.parse(await readFile(updates.pending.record));
     assert.match(updates.pending.record, /pending-[a-f0-9-]{36}\.json$/);
     assert.equal(pending.root, root); assert.equal(pending.parentPid, process.pid);
-    await Promise.all([updates.applyOnExit(), updates.applyOnExit()]);
+    let quit = false;
+    const closing = Promise.all([updates.applyOnExit(), updates.applyOnExit()]).then(() => { quit = true; });
+    const child = await launched;
+    assert.equal(quit, false);
+    assert.ok(updates.pending, 'keep the update pending until installation finishes');
+    assert.equal(spawned[0][1].at(-1), '-AfterWindowClosed');
+    child.emit('close', 0, null);
+    await closing;
+    assert.equal(quit, true);
     assert.equal(spawned.length, 1); assert.equal(spawned[0][2].shell, false); assert.equal(spawned[0][2].windowsHide, true);
     await updates.setAutomatic(false);
     const reopened = new AppUpdates({ root, version: '1.0.0', fetchImpl });
@@ -149,8 +159,8 @@ test('helper launch failures survive reopening and can be retried', async () => 
     let fail = true, launches = 0;
     const updates = new AppUpdates({ root, version: '1.0.0', ...fixture(), spawnImpl: () => {
       launches++;
-      const child = new EventEmitter(); child.unref = () => {};
-      queueMicrotask(() => child.emit(fail ? 'error' : 'spawn', new Error('Access denied')));
+      const child = new EventEmitter();
+      queueMicrotask(() => fail ? child.emit('error', new Error('Access denied')) : child.emit('close', 0, null));
       return child;
     } });
     await updates.check();
@@ -171,16 +181,29 @@ test('the real Windows helper executes with hidden-window launch options', { ski
   try {
     const updates = new AppUpdates({ root, version: '1.0.0', ...fixture() });
     await updates.check();
-    await writeFile(updates.pending.helper, 'param([string]$Record)\n[IO.File]::WriteAllText($Record + ".ran", "executed")');
+    await writeFile(updates.pending.helper, 'param([string]$Record, [switch]$AfterWindowClosed)\nif (!$AfterWindowClosed) { exit 1 }\n[IO.File]::WriteAllText($Record + ".ran", "executed")');
     const record = updates.pending.record;
     await updates.applyOnExit();
-    let executed;
-    for (let attempt = 0; attempt < 100; attempt++) {
-      executed = await readFile(record + '.ran', 'utf8').catch(() => undefined);
-      if (executed) break;
-      await setTimeout(50);
-    }
+    const executed = await readFile(record + '.ran', 'utf8');
     assert.equal(executed, 'executed', 'PowerShell must execute the helper, not merely emit a spawn event');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('an installer error after launch survives reopening with the helper details', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-update-install-error-'));
+  try {
+    const updates = new AppUpdates({ root, version: '1.0.0', ...fixture(), spawnImpl: () => {
+      const child = new EventEmitter();
+      setImmediate(() => child.emit('close', 1, null));
+      return child;
+    } });
+    await updates.check();
+    await writeFile(join(root, 'data/updates/result.json'),
+      JSON.stringify({ state: 'error', record: updates.pending.record, message: 'The launcher is locked.' }));
+    await updates.applyOnExit();
+    assert.ok(updates.pending);
+    const reopened = new AppUpdates({ root, version: '1.0.0' });
+    assert.match((await reopened.initialize()).message, /The launcher is locked/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

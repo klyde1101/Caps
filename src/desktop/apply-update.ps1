@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Record)
+param([Parameter(Mandatory=$true)][string]$Record, [switch]$AfterWindowClosed)
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility') -ErrorAction Stop
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -24,7 +24,7 @@ try {
     while (-not $updateLock) {
         try { $updateLock = [IO.File]::Open((Join-Path $updateDirectory 'apply.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
         catch [IO.IOException] {
-            if ($lockWait.ElapsedMilliseconds -ge 30000) { exit 0 }
+            if ($lockWait.ElapsedMilliseconds -ge 30000) { throw 'Another update is still applying. Check for updates again.' }
             Start-Sleep -Milliseconds 100
         }
     }
@@ -55,9 +55,12 @@ try {
             exit 0
         }
     }
-    # Never terminate Caps. The normal job and unsaved-caption guards decide when it can exit.
-    $parentProcess = Get-Process -Id ([int]$info.parentPid) -ErrorAction SilentlyContinue
-    if ($parentProcess -and -not $parentProcess.WaitForExit(120000)) { throw 'Caps is still running. Update deferred.' }
+    # On normal quit the guarded window has closed and Caps is waiting for this helper.
+    # The running app uses its immutable runtime. Only the root launcher is replaced.
+    if (-not $AfterWindowClosed) {
+        $parentProcess = Get-Process -Id ([int]$info.parentPid) -ErrorAction SilentlyContinue
+        if ($parentProcess -and -not $parentProcess.WaitForExit(120000)) { throw 'Caps is still running. Update deferred.' }
+    }
     if ((Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $info.sha256 -or
         (Get-Item -LiteralPath $archivePath).Length -ne $info.size) { throw 'Update archive verification failed.' }
     $stage = Join-Path $updateDirectory ('stage-' + [guid]::NewGuid().ToString('N'))
@@ -140,7 +143,7 @@ try {
     [IO.File]::Delete($archivePath)
 } catch {
     # Never replace another active helper's result if we could not own the lock.
-    if ($updateLock) { Write-UpdateJson $resultPath @{ state='error'; message=$_.Exception.Message } }
+    if ($updateLock) { Write-UpdateJson $resultPath @{ state='error'; record=$recordPath; message=$_.Exception.Message } }
     exit 1
 } finally {
     if ($updateLock) { $updateLock.Dispose() }

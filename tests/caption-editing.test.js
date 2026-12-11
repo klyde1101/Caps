@@ -44,6 +44,24 @@ test('invalid edits and unknown preview tokens cannot write files', async () => 
   });
 });
 
+test('timing changes are saved together and invalid ranges leave the SRT untouched', async () => {
+  await fixture(async ({ store, previewToken, original, outputPath }) => {
+    for (const change of [{ start: -1 }, { start: '100' }, { end: 100.5 }, { end: 360000000 }, { end: 100 }, { end: 1201 }, { start: 901 }]) {
+      await assert.rejects(store.save({ previewToken, original, changes: [{ index: 1, ...change }] }), { code: 'INVALID_REQUEST' });
+    }
+    assert.equal(await readFile(outputPath, 'utf8'), original);
+    const changes = [{ index: 1, start: 0, end: 1300 }, { index: 2, start: 1300, text: 'Edited next caption.' }];
+    const saved = await store.save({ previewToken, original, changes });
+    const expected = [
+      { index: 1, start: 0, end: 1300, text: 'Wrong word.' },
+      { index: 2, start: 1300, end: 2200, text: 'Edited next caption.' }
+    ];
+    assert.equal(saved.original, exportSrt(expected));
+    assert.equal(await readFile(outputPath, 'utf8'), saved.original);
+    assert.deepEqual((await store.page({ previewToken })).cues, expected);
+  });
+});
+
 test('external SRT edits are protected from stale editor saves', async () => {
   await fixture(async ({ store, previewToken, original, outputPath }) => {
     const external = original.replace('Wrong', 'External');

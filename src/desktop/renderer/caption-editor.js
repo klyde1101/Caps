@@ -1,6 +1,18 @@
 import { exportSrt } from '../../exporters/srt.js';
+import { captionTimingError } from '../../captions/timing.js';
+import { msToTimestamp, timestampToMs } from '../../model.js';
 import { createPlaybackFollower } from './playback-follow.js';
 import { reviewDecision } from './review-dialog.js';
+
+const timestamp = ms => msToTimestamp(ms).replace(',', '.');
+const fieldValue = (cue, field) => field === 'text' ? cue.text : timestamp(cue[field]);
+
+function renderSeek(button, cue) {
+  const { field } = button.dataset;
+  const ms = cue[field];
+  button.textContent = `${Math.floor(ms / 60000)}:${timestamp(ms).slice(-6)}`;
+  button.setAttribute('aria-label', `Seek to ${field} of caption ${cue.index} at ${timestamp(ms)}`);
+}
 
 export function createCaptionEditor(refresh, followPage = () => {}) {
   const $ = (selector) => document.querySelector(selector);
@@ -28,13 +40,46 @@ export function createCaptionEditor(refresh, followPage = () => {}) {
   });
 
   function feedback() {
-    save.disabled = saving || !active?.loaded || !active.changes.size;
-    status.dataset.state = saving ? 'saving' : !active?.loaded ? 'loading' : active.changes.size ? 'unsaved' : 'saved';
+    save.disabled = saving || !active?.loaded || !active.changes.size || Boolean(active.timingError);
+    status.dataset.state = saving ? 'saving' : !active?.loaded ? 'loading' : active.timingError ? 'error' : active.changes.size ? 'unsaved' : 'saved';
     save.querySelector('[data-save-label]').textContent = saving ? 'Saving…' : 'Save changes';
-    save.dataset.tooltip = save.disabled && !saving ? 'No changes to save' : 'Save changes (Ctrl+S)';
+    save.dataset.tooltip = active?.timingError ? 'Fix caption timing before saving'
+      : save.disabled && !saving ? 'No changes to save' : 'Save changes (Ctrl+S)';
     $('#reload-captions').hidden = !active?.changes.size;
-    status.textContent = saving ? 'Saving corrections…' : !active?.loaded ? 'Loading captions…'
-      : active.changes.size ? `${active.changes.size} unsaved ${active.changes.size === 1 ? 'change' : 'changes'}` : active.saveWarning || 'All changes saved';
+    status.textContent = saving ? 'Saving corrections…' : !active?.loaded ? 'Loading captions…' : active.timingError
+      || (active.changes.size ? `${active.changes.size} unsaved ${active.changes.size === 1 ? 'change' : 'changes'}` : 'All changes saved');
+  }
+
+  function updateTiming(session) {
+    const cues = session.cues.slice();
+    session.playback = session.cues;
+    session.timingError = undefined;
+    let timingChanged = false;
+    for (const [index, draft] of session.changes) {
+      const cue = cues[index - 1];
+      if (!cue || (draft.start === undefined && draft.end === undefined)) continue;
+      const edited = { ...cue };
+      for (const field of ['start', 'end']) {
+        if (draft[field] === undefined) continue;
+        try { edited[field] = timestampToMs(draft[field]); }
+        catch {
+          session.timingError = `Enter a valid ${field} time for caption ${index} (HH:MM:SS.mmm).`;
+          return;
+        }
+      }
+      timingChanged ||= edited.start !== cue.start || edited.end !== cue.end;
+      cues[index - 1] = edited;
+    }
+    if (timingChanged) session.timingError = captionTimingError(cues);
+    if (!session.timingError) session.playback = cues;
+  }
+
+  function editField(session, cue, field, value) {
+    const draft = { ...session.changes.get(cue.index), [field]: value };
+    const original = session.cues[cue.index - 1] ?? cue;
+    if (value === fieldValue(original, field) && session.submitted?.get(cue.index)?.[field] === undefined) delete draft[field];
+    if (Object.keys(draft).length) session.changes.set(cue.index, draft);
+    else session.changes.delete(cue.index);
   }
 
   function selectRow(index, { seek = false, focus = false } = {}) {
@@ -45,14 +90,18 @@ export function createCaptionEditor(refresh, followPage = () => {}) {
       row.tabIndex = selected ? 0 : -1;
       const input = row.querySelector('textarea');
       if (input) { input.readOnly = !selected; input.tabIndex = selected ? 0 : -1; }
+      for (const time of row.querySelectorAll('.cue-time')) time.hidden = !selected;
       if (selected && focus) row.focus({ preventScroll: true });
     }
-    if (seek && currentResult?.mediaUrl) { const cue = active?.cues.find(cue => cue.index === index); if (cue) video.currentTime = cue.start / 1000; }
+    if (seek && currentResult?.mediaUrl) {
+      const cue = active?.playback?.[index - 1];
+      if (cue) video.currentTime = cue.start / 1000;
+    }
   }
 
   function playingCue() {
     const time = video.currentTime * 1000;
-    const cues = active?.cues ?? [];
+    const cues = active?.playback ?? [];
     // Binary search keeps playback responsive for long transcripts.
     let low = 0, high = cues.length - 1, found = -1;
     while (low <= high) {
@@ -65,7 +114,7 @@ export function createCaptionEditor(refresh, followPage = () => {}) {
 
   function sync() {
     const current = playingCue();
-    overlay.textContent = current ? active.changes.get(current.index) ?? current.text : '';
+    overlay.textContent = current ? active.changes.get(current.index)?.text ?? current.text : '';
     let currentRow;
     for (const row of document.querySelectorAll('#preview-body tr')) {
       const playing = Number(row.dataset.cue) === current?.index;
@@ -104,28 +153,53 @@ export function createCaptionEditor(refresh, followPage = () => {}) {
   });
   async function saveCorrections() {
     const session = active;
-    if (!session?.loaded || saving || !session.changes.size) return;
+    if (!session?.loaded || saving || !session.changes.size || session.timingError) return;
+    session.submitted = new Map(session.changes);
+    const changes = [...session.submitted].map(([index, draft]) => {
+      const change = { index };
+      if (draft.text !== undefined) change.text = draft.text;
+      for (const field of ['start', 'end']) {
+        if (draft[field] !== undefined) change[field] = timestampToMs(draft[field]);
+      }
+      return change;
+    });
+    clearTimeout(savedTimer);
     saving = true; feedback();
-    const changes = [...session.changes].map(([index, text]) => ({ index, text }));
+    let saveError;
     try {
       const result = await window.caps.saveCaptions({ previewToken: session.token, original: session.original, changes });
       session.original = result.original;
-      session.saveWarning = result.warning;
-      for (const change of changes) {
-        session.cues[change.index - 1].text = change.text.trim().replace(/\r\n?/g, '\n');
-        // Edits made while saving remain unsaved.
-        if (session.changes.get(change.index) === change.text) session.changes.delete(change.index);
+      for (const { index, text, start, end } of changes) {
+        const cue = session.cues[index - 1];
+        if (text !== undefined) cue.text = text.trim().replace(/\r\n?/g, '\n');
+        if (start !== undefined) cue.start = start;
+        if (end !== undefined) cue.end = end;
       }
-      if (active === session) { refresh(); sync(); }
     } catch (error) {
-      if (active === session) { status.dataset.state = 'error'; status.textContent = `Could not save: ${error.message}`; }
-      saving = false;
-      save.querySelector('[data-save-label]').textContent = 'Retry save';
-      save.disabled = false;
-      return;
+      saveError = error;
     }
-    saving = false; feedback();
-    if (!active?.changes.size && !active?.saveWarning) { status.textContent = 'Saved'; clearTimeout(savedTimer); savedTimer = setTimeout(feedback, 1800); }
+    // Keep edits made after the save started, including edits back to the old value.
+    for (const [index, draft] of session.changes) {
+      const submitted = session.submitted.get(index);
+      for (const field of Object.keys(draft)) {
+        if (draft[field] === fieldValue(session.cues[index - 1], field)
+          || (!saveError && draft[field] === submitted?.[field])) delete draft[field];
+      }
+      if (!Object.keys(draft).length) session.changes.delete(index);
+    }
+    session.submitted = undefined;
+    updateTiming(session);
+    saving = false;
+    feedback();
+    if (active !== session) return;
+    if (saveError) {
+      status.dataset.state = 'error';
+      status.textContent = `Could not save: ${saveError.message}`;
+      if (!save.disabled) save.querySelector('[data-save-label]').textContent = 'Retry save';
+    } else {
+      refresh(); sync();
+      if (!session.changes.size) { status.textContent = 'Saved'; clearTimeout(savedTimer); savedTimer = setTimeout(feedback, 1800); }
+    }
   }
   save.addEventListener('click', saveCorrections);
   document.addEventListener('keydown', event => {
@@ -177,6 +251,7 @@ export function createCaptionEditor(refresh, followPage = () => {}) {
         session.cues = cues;
         session.original = exportSrt(cues);
         session.loaded = true;
+        updateTiming(session);
         feedback(); sync();
       } catch (error) {
         if (token === epoch) status.textContent = `Could not load editor: ${error.message}`;
@@ -190,23 +265,41 @@ export function createCaptionEditor(refresh, followPage = () => {}) {
       for (const [column, field] of [[1, 'start'], [2, 'end']]) {
         const timeCell = row.children[column];
         const seek = document.createElement('button');
+        const time = document.createElement('input');
+        time.type = 'text'; time.className = 'cue-time'; time.spellcheck = false;
+        time.setAttribute('aria-label', `${field === 'start' ? 'Start' : 'End'} time for caption ${cue.index} (HH:MM:SS.mmm)`);
+        time.value = session.changes.get(cue.index)?.[field] ?? fieldValue(cue, field);
+        time.hidden = selectedIndex !== cue.index;
         seek.type = 'button'; seek.className = 'cue-seek';
-        seek.textContent = `${Math.floor(cue[field] / 60000)}:${String(Math.floor(cue[field] / 1000) % 60).padStart(2, '0')}.${String(cue[field] % 1000).padStart(3, '0')}`;
-        seek.setAttribute('aria-label', `Seek to ${field} of caption ${cue.index}: ${timeCell.textContent}`);
+        seek.dataset.field = field;
+        const seekTime = () => (session.playback?.[cue.index - 1] ?? cue)[field];
+        renderSeek(seek, session.playback?.[cue.index - 1] ?? cue);
         seek.disabled = !result.mediaUrl;
-        seek.addEventListener('click', () => { selectRow(cue.index); follower.resume(); video.currentTime = cue[field] / 1000; sync(); });
-        timeCell.replaceChildren(seek);
+        seek.addEventListener('click', () => { selectRow(cue.index); follower.resume(); video.currentTime = seekTime() / 1000; sync(); });
+        time.addEventListener('input', () => {
+          editField(session, cue, field, time.value);
+          updateTiming(session);
+          for (const button of document.querySelectorAll('#preview-body .cue-seek')) {
+            const index = Number(button.closest('tr').dataset.cue);
+            const preview = session.playback[index - 1];
+            if (preview) renderSeek(button, preview);
+          }
+          row.classList.toggle('cue-edited', session.changes.has(cue.index));
+          feedback(); sync();
+        });
+        timeCell.replaceChildren(seek, time);
       }
       const input = document.createElement('textarea');
       input.rows = 1; input.className = 'caption-text'; input.maxLength = 10000;
       input.setAttribute('aria-label', `Caption ${cue.index}`);
-      input.value = session.changes.get(cue.index) ?? cue.text;
+      input.value = session.changes.get(cue.index)?.text ?? cue.text;
       input.readOnly = selectedIndex !== cue.index; input.tabIndex = selectedIndex === cue.index ? 0 : -1;
       row.classList.toggle('cue-selected', selectedIndex === cue.index);
       row.setAttribute('aria-selected', String(selectedIndex === cue.index)); row.tabIndex = selectedIndex === cue.index ? 0 : -1;
-      row.addEventListener('click', event => { if (event.target.closest('.cue-seek')) return; selectRow(cue.index, { seek: true }); if (event.target === input) input.focus(); });
+      row.addEventListener('focus', () => { if (selectedIndex !== cue.index) selectRow(cue.index); });
+      row.addEventListener('click', event => { if (event.target.closest('.cue-seek, .cue-time')) return; selectRow(cue.index, { seek: true }); if (event.target === input) input.focus(); });
       row.addEventListener('keydown', event => {
-        if (event.target === input && event.key !== 'Escape') return;
+        if (event.target !== row && event.key !== 'Escape') return;
         if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); row.focus(); }
         if (event.key === 'Enter') { event.preventDefault(); input.focus(); }
         if (['ArrowUp', 'ArrowDown'].includes(event.key)) {
@@ -220,9 +313,7 @@ export function createCaptionEditor(refresh, followPage = () => {}) {
         input.style.height = '0px';
         const border = getComputedStyle(input);
         input.style.height = `${input.scrollHeight + parseFloat(border.borderTopWidth) + parseFloat(border.borderBottomWidth)}px`;
-        const original = session.cues[cue.index - 1]?.text ?? cue.text;
-        if (input.value === original) session.changes.delete(cue.index);
-        else session.changes.set(cue.index, input.value);
+        editField(session, cue, 'text', input.value);
         row.classList.toggle('cue-edited', session.changes.has(cue.index));
         feedback(); sync();
       });

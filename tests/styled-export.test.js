@@ -18,35 +18,38 @@ test('TTML preserves font face, size, orientation, millisecond timing and escape
   assert.match(xml, /A &amp; &lt;B&gt;<br\/>&quot;C&quot;/);
 });
 
-test('font selection produces a styled sidecar and corrections synchronize both exports', async () => {
+test('font selection and caption corrections only write SRT files', async () => {
   const root = await mkdtemp(join(tmpdir(), 'caps-styled-'));
   try {
     const inputPath = join(root, 'words.srt');
     await writeFile(inputPath, exportSrt([{ start: 100, end: 900, text: 'Hello' }]));
     const result = await generateCaptionJob({ inputPath, overwrite: false, grouping: { fontFamily: 'roboto-semibold', fontSize: 60 } });
-    assert.match(await readFile(result.styledOutputPath, 'utf8'), /Roboto SemiBold/);
+    assert.equal(result.styledOutputPath, undefined);
     const original = await readFile(result.outputPath, 'utf8');
     const store = createPreviewStore();
     const { previewToken } = store.register(result, inputPath);
     const saved = await store.save({ previewToken, original, changes: [{ index: 1, text: 'Edited & saved' }] });
     assert.equal(saved.warning, undefined);
     assert.match(await readFile(result.outputPath, 'utf8'), /Edited & saved/);
-    const styled = await readFile(result.styledOutputPath, 'utf8');
-    assert.match(styled, /Edited &amp; saved/); assert.match(styled, /Roboto SemiBold/); assert.match(styled, /60px/);
-    assert.ok((await readdir(root)).every(file => !file.endsWith('.tmp')));
+    assert.deepEqual((await readdir(root)).sort(), ['words.srt', 'words_9X16.srt']);
     await assert.rejects(prepareOutput({ inputPath, outputPath: result.outputPath }), { code: 'OUTPUT_CONFLICT' });
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('a pre-existing styled sidecar is protected even if no SRT exists', async () => {
+test('a pre-existing TTML does not block SRT publication and remains untouched when saving', async () => {
   const root = await mkdtemp(join(tmpdir(), 'caps-style-conflict-'));
   try {
     const inputPath = join(root, 'words.srt'), outputPath = join(root, 'output.srt');
     await writeFile(inputPath, exportSrt([{ start: 100, end: 900, text: 'Hello' }]));
-    await writeFile(join(root, 'output.ttml'), 'External captions');
-    await assert.rejects(prepareOutput({ inputPath, outputPath }), { code: 'OUTPUT_CONFLICT' });
-    await assert.rejects(generateCaptionJob({ inputPath, outputPath, overwrite: false, grouping: { fontFamily: 'roboto-semibold' } }), { code: 'OUTPUT_CONFLICT' });
-    assert.equal(await readFile(join(root, 'output.ttml'), 'utf8'), 'External captions');
-    assert.deepEqual((await readdir(root)).sort(), ['output.ttml', 'words.srt']);
+    const styledOutputPath = join(root, 'output.ttml');
+    await writeFile(styledOutputPath, 'External captions');
+    assert.equal(await prepareOutput({ inputPath, outputPath }), outputPath);
+    const result = await generateCaptionJob({ inputPath, outputPath, overwrite: false, grouping: { fontFamily: 'roboto-semibold' } });
+    const store = createPreviewStore();
+    const { previewToken } = store.register({ ...result, styledOutputPath }, inputPath);
+    const original = await readFile(outputPath, 'utf8');
+    await store.save({ previewToken, original, changes: [{ index: 1, end: 1000 }] });
+    assert.equal(await readFile(styledOutputPath, 'utf8'), 'External captions');
+    assert.deepEqual((await readdir(root)).sort(), ['output.srt', 'output.ttml', 'words.srt']);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -176,7 +176,7 @@ test('caption job forwards grouping options to the conversion pipeline', async (
   });
 });
 
-test('orientation determines the SRT and styled export names', async () => {
+test('orientation determines the SRT filename with the desktop font configured', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'caps-orientation-'));
   try {
     const inputPath = join(directory, 'sample.srt');
@@ -185,9 +185,9 @@ test('orientation determines the SRT and styled export names', async () => {
       const result = await generateCaptionBatchJob({ inputPath, grouping: { orientation, fontFamily: 'proxima-nova-semibold', fontSize: 60 } });
       const suffix = orientation.replace(':', 'X');
       assert.equal(result.outputPath, join(directory, 'sample_' + suffix + '.srt'));
-      assert.equal(result.styledOutputPath, join(directory, 'sample_' + suffix + '.ttml'));
-      assert.match(await readFile(result.styledOutputPath, 'utf8'), /Proxima Nova Semibold/);
-      assert.match(await readFile(result.styledOutputPath, 'utf8'), /60px/);
+      assert.equal(result.styledOutputPath, undefined);
+      assert.equal(result.layout.fontSize, 60);
     }
+    assert.deepEqual((await readdir(directory)).sort(), ['sample.srt', 'sample_16X9.srt', 'sample_4X5.srt', 'sample_9X16.srt']);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

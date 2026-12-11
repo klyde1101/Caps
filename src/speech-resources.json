@@ -1,5 +1,5 @@
 {
-  "url": "https://github.com/klyde1101/Caps/releases/download/v1.0.0-beta.1/Caps-1.0.0-beta.1-Speech-Resources.zip",
+  "url": "https://github.com/klyde1101/Caps/releases/download/v1.0.0-beta.2/Caps-1.0.0-beta.2-Speech-Resources.zip",
   "files": {
     "models/alignment/wav2vec2_fairseq_base_ls960_asr_ls960.pth": "488fd4f16de84438ffc945334278c1b9fb9b7159a806c1080b16111a958c945d",
     "models/nltk/tokenizers/punkt_tab/english/abbrev_types.txt": "92a3e070f43d9b4c5534758ca40ad7343b04e7e29bfe0c2eb658a39445a4f779",

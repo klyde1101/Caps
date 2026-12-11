@@ -54,7 +54,11 @@ test('Social Media captions remain valid across fast and slow narration timeline
 
 test('release metadata configures one self-contained Windows build', async () => {
   const packageData = JSON.parse(await readFile(join(projectRoot, 'package.json'), 'utf8'));
-  assert.equal(packageData.version, '1.0.0-beta.1');
+  const lockfile = JSON.parse(await readFile(join(projectRoot, 'package-lock.json'), 'utf8'));
+  assert.equal(packageData.version, lockfile.version);
+  assert.equal(packageData.version, lockfile.packages[''].version);
+  const releaseNotes = await readFile(join(projectRoot, 'docs', 'release-' + packageData.version + '.md'), 'utf8');
+  assert.ok(releaseNotes.includes(packageData.version));
   assert.deepEqual(packageData.build.electronLanguages, ['en-US']);
   assert.equal(packageData.build.win.target, 'portable');
   assert.equal(packageData.build.win.requestedExecutionLevel, 'asInvoker');

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { exportSrt } from '../src/exporters/srt.js';
+import { captionTimingError } from '../src/captions/timing.js';
+import { msToTimestamp, timestampToMs } from '../src/model.js';
 import { createPlaybackFollower } from '../src/desktop/renderer/playback-follow.js';
 
 const source = (await readFile(new URL('../src/desktop/renderer/caption-editor.js', import.meta.url), 'utf8'))
@@ -30,17 +32,19 @@ async function harness() {
   ]);
   let refreshed = 0;
   let failSave = false;
+  let saveGate;
   let saved;
   const events = {};
-  const context = vm.createContext({ exportSrt, createPlaybackFollower, Map, Set, getComputedStyle: () => ({ borderTopWidth: '1', borderBottomWidth: '2' }), setTimeout: () => 0, clearTimeout() {}, reviewDecision: async () => 'cancel',
+  const context = vm.createContext({ exportSrt, captionTimingError, msToTimestamp, timestampToMs, createPlaybackFollower, Map, Set, getComputedStyle: () => ({ borderTopWidth: '1', borderBottomWidth: '2' }), setTimeout: () => 0, clearTimeout() {}, reviewDecision: async () => 'cancel',
     document: { addEventListener() {}, querySelector: s => elements.get(s), querySelectorAll: () => [], createElement: () => new Element() },
     window: { addEventListener: (name, fn) => { events[name] = fn; }, confirm: () => false,
       caps: { getPreview: async ({ previewToken }) => ({ cues: timelines.get(previewToken).map(c => ({ ...c })), total: timelines.get(previewToken).length }),
         saveCaptions: async request => {
+          await saveGate;
           if (failSave) throw new Error('Disk is read-only');
           saved = request;
           const cues = timelines.get(request.previewToken);
-          for (const change of request.changes) cues[change.index - 1].text = change.text.trim();
+          for (const { index, ...fields } of request.changes) Object.assign(cues[index - 1], fields);
           return { original: exportSrt(cues) };
         } } }
   });
@@ -51,11 +55,13 @@ async function harness() {
     const tr = new Element(); tr.children = Array.from({ length: 4 }, () => new Element());
     tr.children[1].textContent = '00:00:00,000';
     context.editor.decorate(tr, cue, result(token));
-    return { input: tr.lastElementChild.children[0], seek: tr.children[1].children[0], endSeek: tr.children[2].children[0] };
+    return { input: tr.lastElementChild.children[0], seek: tr.children[1].children[0], endSeek: tr.children[2].children[0],
+      startTime: tr.children[1].children[1], endTime: tr.children[2].children[1] };
   };
   await context.editor.open(result('first'));
   return { editor: context.editor, elements, events, row, result, context, timelines,
-    get saved() { return saved; }, get refreshed() { return refreshed; }, set failSave(value) { failSave = value; } };
+    get saved() { return saved; }, get refreshed() { return refreshed; }, set failSave(value) { failSave = value; },
+    deferSave() { return new Promise(resolve => { saveGate = new Promise(release => resolve(release)); }); } };
 }
 
 test('editing synchronizes playback text, preserves drafts across files, seeks and saves the correct SRT', async () => {
@@ -96,6 +102,49 @@ test('failed saves preserve corrections and unsaved work prevents closing or res
   let prevented = false;
   h.events.beforeunload({ preventDefault() { prevented = true; } });
   assert.equal(prevented, true);
+});
+
+test('timing drafts survive switching files, update playback, and save with text edits', async () => {
+  const h = await harness();
+  const { input, startTime, endTime, endSeek } = h.row('first');
+  const video = h.elements.get('#caption-video');
+  input.value = 'Retimed caption'; input.events.input();
+  startTime.value = '00:00:00.250'; startTime.events.input();
+  endTime.value = '00:00:01.001'; endTime.events.input();
+  assert.match(h.elements.get('#editor-status').textContent, /overlaps/);
+  await h.elements.get('#save-captions').events.click();
+  assert.equal(h.saved, undefined);
+  endTime.value = '00:00:00.500'; endTime.events.input();
+  endSeek.events.click(); assert.equal(video.currentTime, .5);
+  assert.equal(h.elements.get('#video-caption').textContent, '');
+  video.currentTime = .3; video.events.timeupdate();
+  assert.equal(h.elements.get('#video-caption').textContent, 'Retimed caption');
+  await h.editor.open(h.result('second'));
+  await h.editor.open(h.result('first'));
+  assert.equal(h.row('first').startTime.value, '00:00:00.250');
+  await h.elements.get('#save-captions').events.click();
+  assert.equal(h.saved.changes[0].start, 250);
+  assert.equal(h.saved.changes[0].end, 500);
+  assert.equal(h.saved.changes[0].text, 'Retimed caption');
+  assert.equal(h.elements.get('#save-captions').disabled, true);
+});
+
+test('changing a time back while a save is in flight keeps the newer edit', async () => {
+  const h = await harness();
+  const { endTime } = h.row('first');
+  const save = h.elements.get('#save-captions');
+  endTime.value = '00:00:00.750'; endTime.events.input();
+  const release = await h.deferSave();
+  const inFlight = save.events.click();
+  endTime.value = '00:00:00.900'; endTime.events.input();
+  release();
+  await inFlight;
+  assert.equal(h.saved.changes[0].end, 750);
+  assert.equal(save.disabled, false);
+  assert.equal(h.row('first').endTime.value, '00:00:00.900');
+  await save.events.click();
+  assert.equal(h.saved.changes[0].end, 900);
+  assert.equal(save.disabled, true);
 });
 
 test('Reload SRT refreshes external corrections without changing caption times', async () => {

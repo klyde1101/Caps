@@ -4,17 +4,17 @@ import { readFile, writeFile, rename, rm } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { exportSrt } from '../exporters/srt.js';
-import { exportTtml } from '../exporters/ttml.js';
+import { captionTimingError } from '../captions/timing.js';
 import { parseSrt } from '../parsers/whisperx-srt.js';
 import { DesktopRequestError } from './ipc-contract.js';
 
 const MAX_ENTRIES = 100;
+const MAX_TIMESTAMP_MS = 100 * 60 * 60 * 1000 - 1;
 
 export function createPreviewStore(dependencies = {}) {
   const loadFile = dependencies.readFile ?? readFile;
   const entries = new Map();
   const inputs = new Map();
-  const styledExports = new Map();
   let cachedToken;
   let cachedCues;
   let saving = false;
@@ -25,8 +25,7 @@ export function createPreviewStore(dependencies = {}) {
       const previewToken = randomUUID();
       entries.set(previewToken, result.outputPath);
       inputs.set(previewToken, inputPath);
-      if (result.styledOutputPath && result.layout) styledExports.set(previewToken, { path: result.styledOutputPath, layout: result.layout });
-      while (entries.size > MAX_ENTRIES) { const oldest = entries.keys().next().value; entries.delete(oldest); inputs.delete(oldest); styledExports.delete(oldest); }
+      while (entries.size > MAX_ENTRIES) { const oldest = entries.keys().next().value; entries.delete(oldest); inputs.delete(oldest); }
       const extension = inputPath ? extname(inputPath).toLowerCase() : '.srt';
       return { ...summary, previewToken, mediaKind: extension === '.srt' ? 'subtitle' : ['.mp3', '.wav', '.m4a', '.aac', '.flac', '.ogg'].includes(extension) ? 'audio' : 'video', mediaUrl: inputPath && extension !== '.srt' ? pathToFileURL(inputPath).href : null };
     },
@@ -48,14 +47,33 @@ export function createPreviewStore(dependencies = {}) {
         const cues = parseSrt(current);
         if (exportSrt(cues) !== original) throw new DesktopRequestError('OUTPUT_CONFLICT', 'This SRT changed outside CAPS. Reopen the preview before saving corrections.');
         const seen = new Set();
+        let timingChanged = false;
         for (const change of changes) {
           if (!change || !Number.isInteger(change.index) || change.index < 1 || change.index > cues.length || seen.has(change.index)
-            || typeof change.text !== 'string' || !change.text.trim() || change.text.length > 10000 || /[\u0000-\u0008\u000b-\u001f<>]/u.test(change.text)
-            || /\n\s*\n/u.test(change.text.replace(/\r\n?/g, '\n')) || change.text.includes('-->')) {
-            throw new DesktopRequestError('INVALID_REQUEST', 'Captions must contain plain text without empty lines, tags, or timestamp arrows.');
+            || (change.text === undefined && change.start === undefined && change.end === undefined)) {
+            throw new DesktopRequestError('INVALID_REQUEST', 'Invalid caption corrections.');
           }
           seen.add(change.index);
-          cues[change.index - 1].text = change.text.trim().replace(/\r\n?/g, '\n');
+          const cue = cues[change.index - 1];
+          if (change.text !== undefined) {
+            if (typeof change.text !== 'string' || !change.text.trim() || change.text.length > 10000 || /[\u0000-\u0008\u000b-\u001f<>]/u.test(change.text)
+              || /\n\s*\n/u.test(change.text.replace(/\r\n?/g, '\n')) || change.text.includes('-->')) {
+              throw new DesktopRequestError('INVALID_REQUEST', 'Captions must contain plain text without empty lines, tags, or timestamp arrows.');
+            }
+            cue.text = change.text.trim().replace(/\r\n?/g, '\n');
+          }
+          for (const field of ['start', 'end']) {
+            if (change[field] === undefined) continue;
+            if (!Number.isInteger(change[field]) || change[field] < 0 || change[field] > MAX_TIMESTAMP_MS) {
+              throw new DesktopRequestError('INVALID_REQUEST', `Caption ${change.index} has an invalid ${field} time.`);
+            }
+            timingChanged ||= cue[field] !== change[field];
+            cue[field] = change[field];
+          }
+        }
+        if (timingChanged) {
+          const error = captionTimingError(cues);
+          if (error) throw new DesktopRequestError('INVALID_REQUEST', error);
         }
         const content = exportSrt(cues);
         await writeFile(temporary, content, { encoding: 'utf8', flag: 'wx' });
@@ -65,18 +83,7 @@ export function createPreviewStore(dependencies = {}) {
         if (process.platform === 'win32') await (dependencies.lockedSave ?? lockedCaptionSave)(outputPath, current, content);
         else await rename(temporary, outputPath);
         cachedToken = undefined;
-        let warning;
-        const styled = styledExports.get(previewToken);
-        if (styled) {
-          const styledTemporary = `${styled.path}.${randomUUID()}.tmp`;
-          try {
-            await writeFile(styledTemporary, exportTtml(cues, styled.layout), { encoding: 'utf8', flag: 'wx' });
-            await rename(styledTemporary, styled.path);
-          } catch (error) {
-            warning = `SRT saved. Styled TTML could not be updated: ${error.message}`;
-          } finally { await rm(styledTemporary, { force: true }).catch(() => {}); }
-        }
-        return { saved: changes.length, original: content, ...(warning ? { warning } : {}) };
+        return { saved: changes.length, original: content };
       } finally {
         saving = false;
         await rm(temporary, { force: true });

@@ -12,7 +12,9 @@ export function createCueList(body, pane, makeRow) {
     const fragment = body.ownerDocument.createDocumentFragment();
     const spacer = height => { const tr = body.ownerDocument.createElement('tr'), td = body.ownerDocument.createElement('td'); td.colSpan = 3; td.style.cssText = `height:${height}px;padding:0;border:0`; tr.setAttribute('aria-hidden', 'true'); tr.append(td); return tr; };
     if (start) fragment.append(spacer(tops[start]));
-    const rows = cues.slice(start, end).map(makeRow); fragment.append(...rows);
+    const rows = cues.slice(start, end).map(makeRow);
+    if (rows[0] && !rows.some(row => row.tabIndex === 0)) rows[0].tabIndex = 0;
+    fragment.append(...rows);
     if (end < cues.length) fragment.append(spacer(tops.at(-1) - tops[end]));
     body.replaceChildren(fragment);
     requestAnimationFrame(() => {

@@ -18,7 +18,7 @@ The desktop queue reuses one recognition process for compatible files, transcrib
 
 ## Caption exports
 
-Exports use the selected orientation: `clip_9X16.srt`, `clip_4X5.srt`, or `clip_16X9.srt`, with matching `.ttml` sidecars. The desktop uses Proxima Nova Semibold at 60px as its fixed caption layout and styled-export basis. SRT itself contains plain text and timing.
+SRT filenames reflect the selected orientation (`clip_9X16.srt`, `clip_4X5.srt`, or `clip_16X9.srt`). The desktop uses Proxima Nova Semibold at 60px to calculate caption layout. In the review screen, select a caption to edit its text, start time, or end time, then choose **Save changes** to update the SRT.
 
 ## Caption editing
 

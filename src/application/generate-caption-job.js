@@ -4,7 +4,6 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { createCaptionCues, extractAlignedTimeline, serializeAndValidateCues } from '../pipeline.js';
 import { CaptionJobError, ERROR_CODES, cancelledError, jobError } from '../errors.js';
 import { captionLayout } from '../captions/layout.js';
-import { exportTtml, styledCaptionPath } from '../exporters/ttml.js';
 
 import { captionOutputPath } from '../captions/output-path.js';
 export { captionOutputPath };
@@ -132,18 +131,9 @@ export async function generateCaptionJob(request, dependencies = {}) {
 
   emit(JOB_STAGES.WRITING);
   const temporaryOutputPath = join(dirname(finalOutputPath), `.${basename(finalOutputPath)}.${process.pid}-${randomUUID()}.tmp`);
-  // Desktop requests explicitly select a font; retain legacy SRT-only API calls.
-  const styledOutputPath = grouping.fontFamily ? styledCaptionPath(finalOutputPath) : undefined;
-  const temporaryStyledPath = styledOutputPath && `${temporaryOutputPath}.ttml`;
-  let styledReserved = false, srtPublished = false;
   let operation = 'creating temporary file';
   try {
     await io.writeFile(temporaryOutputPath, output.srt, 'utf8');
-    if (styledOutputPath) {
-      await io.writeFile(temporaryStyledPath, exportTtml(cues, grouping), 'utf8');
-      // Reserve a new sidecar first so a collision cannot overwrite either output.
-      if (!overwrite) { await io.link(temporaryStyledPath, styledOutputPath); styledReserved = true; }
-    }
     throwIfAborted(signal);
     operation = 'publishing subtitle file';
     if (overwrite) await io.rename(temporaryOutputPath, finalOutputPath);
@@ -152,21 +142,15 @@ export async function generateCaptionJob(request, dependencies = {}) {
       operation = 'removing temporary file';
       await io.rm(temporaryOutputPath, { force: true });
     }
-    srtPublished = true;
-    if (styledOutputPath && overwrite) await io.rename(temporaryStyledPath, styledOutputPath);
   } catch (error) {
     await io.rm(temporaryOutputPath, { force: true }).catch(() => {});
-    if (styledReserved && !srtPublished) await io.rm(styledOutputPath, { force: true }).catch(() => {});
     if (signal?.aborted || error?.name === 'AbortError') throw cancelledError(error);
     throw outputError(error, operation, finalOutputPath);
-  } finally {
-    if (temporaryStyledPath) await io.rm(temporaryStyledPath, { force: true }).catch(() => {});
   }
 
   const result = {
     inputPath,
     outputPath: finalOutputPath,
-    ...(styledOutputPath ? { styledOutputPath } : {}),
     inputType: isSrt ? 'srt' : 'media',
     sourceType: timeline.sourceType,
     sourceCueCount: timeline.sourceCueCount,

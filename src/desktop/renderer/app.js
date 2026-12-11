@@ -664,7 +664,6 @@ function selectCompletedResult(index) {
   const filename = lastResult.outputPath.split(/[\\/]/).at(-1);
   $('#result-filename').dataset.fullName = filename;
   $('#result-filename').title = filename;
-  if (lastResult.styledOutputPath) $('#result-filename').title += `\nStyled font export: ${lastResult.styledOutputPath}`;
   $('#result-filename').textContent = filename;
   $('#file-duration').textContent = Number.isFinite(lastResult.processingDurationMs) ? String(Math.round(lastResult.processingDurationMs / 1000)) : '—';
   $('#preview-search').value = ''; previewOffset = 0; renderPreview(lastResult, '', 0);

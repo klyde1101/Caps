@@ -12,3 +12,10 @@ export function optimizeCueTiming(cues, options = {}) {
     return { ...cue, end };
   });
 }
+
+export function captionTimingError(cues) {
+  for (const [index, cue] of cues.entries()) {
+    if (cue.end <= cue.start) return `Caption ${index + 1} must end after it starts.`;
+    if (index > 0 && cue.start < cues[index - 1].end) return `Caption ${index + 1} overlaps caption ${index}.`;
+  }
+}

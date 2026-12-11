@@ -2,7 +2,6 @@ import { constants } from 'node:fs';
 import { access, stat } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { DesktopRequestError, validateOutputPath } from './ipc-contract.js';
-import { styledCaptionPath } from '../exporters/ttml.js';
 
 export async function prepareOutput({ inputPath, outputPath, overwrite = false }, dependencies = {}) {
   const checkAccess = dependencies.access ?? access;
@@ -21,12 +20,10 @@ export async function prepareOutput({ inputPath, outputPath, overwrite = false }
   } catch (error) {
     throw new DesktopRequestError('OUTPUT_UNWRITABLE', `The output folder is not writable: ${error.message}`);
   }
-  for (const destination of [finalOutputPath, styledCaptionPath(finalOutputPath)]) {
-  const outputExists = await getStat(destination).then(() => true, (error) => {
+  const outputExists = await getStat(finalOutputPath).then(() => true, (error) => {
     if (error.code === 'ENOENT') return false;
     throw new DesktopRequestError('OUTPUT_UNWRITABLE', `The output path could not be inspected: ${error.message}`);
   });
   if (outputExists && !overwrite) throw new DesktopRequestError('OUTPUT_CONFLICT', 'The output file already exists.');
-  }
   return finalOutputPath;
 }

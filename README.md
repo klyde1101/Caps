@@ -1,4 +1,4 @@
-# Caps v1.0.0-beta.1
+# Caps
 
 Offline Windows caption editing and generation using WhisperX. Supported models: Large v3 Turbo and Small. Retired Canary code and Smart Mode tools/instructions are archived under docs/archive, outside the active application path.
 

@@ -69,6 +69,7 @@ const jobs = new JobController(async (request) => {
 });
 let mainWindow;
 let splashWindow;
+let settingsStore;
 let launchComplete = false;
 let diagnosticsCache;
 let diagnosticsPromise;
@@ -179,6 +180,34 @@ function safeHandler(handler) {
       return { ok: false, error: serializeError(error) };
     }
   };
+}
+
+async function scheduleEnginePrewarm() {
+  if (!settingsStore || jobs.active || admittingJobs > 0 || modelDownloads.deleting) return;
+  try {
+    const [{ resolveDesktopRuntimeRequest }, current] = await Promise.all([
+      import('./runtime-request.js'),
+      settingsStore.read()
+    ]);
+    if (!current.model || current.model === NO_MODEL) return;
+    const diagnostics = await getDiagnostics(settingsStore, false);
+    const resolved = resolveDesktopRuntimeRequest({
+      inputPath: 'prewarm.mp4',
+      model: current.model,
+      device: current.device,
+      deviceIndex: current.deviceIndex,
+      computeType: current.computeType,
+      whisperxPath: current.whisperxPath
+    }, { diagnostics });
+    if (jobs.active || admittingJobs > 0 || modelDownloads.deleting) return;
+    await warmTranscribers.prewarm({
+      whisperxPath: resolved.whisperxPath,
+      device: resolved.device,
+      deviceIndex: resolved.deviceIndex,
+      computeType: resolved.computeType,
+      processingPolicy: resolved.processingPolicy
+    });
+  } catch { /* Pre-warming is best-effort; jobs still load on demand. */ }
 }
 
 function registerIpcHandlers(settings) {
@@ -371,8 +400,11 @@ function createWindow() {
       if (splashWindow && !splashWindow.isDestroyed()) splashWindow.destroy();
     };
     revealMainWindow();
-    // Network metadata is useful in Settings, but never gates first paint.
-    void downloadsReady.then(() => modelDownloads.refreshCatalog());
+    // Network metadata and engine pre-warming never gate first paint.
+    void downloadsReady.then(() => {
+      void modelDownloads.refreshCatalog();
+      void scheduleEnginePrewarm();
+    });
   });
   protectWindowClose(mainWindow, { jobs,
     confirmCancel: () => dialog.showMessageBoxSync(mainWindow, {
@@ -395,7 +427,8 @@ app.whenReady().then(async () => {
   void createSplashWindow();
   void mediaPreviews.prune({ removePartials: true }).catch(() => {});
   downloadsReady = modelDownloads.initialize().catch(error => startupLog('download-state-failed', error));
-  registerIpcHandlers(createSettingsStore(app.getPath('userData')));
+  settingsStore = createSettingsStore(app.getPath('userData'));
+  registerIpcHandlers(settingsStore);
   createWindow();
   void appUpdates.initialize().then(() => {
     const check = () => { if (appUpdates.snapshot().automatic) void appUpdates.check(); };

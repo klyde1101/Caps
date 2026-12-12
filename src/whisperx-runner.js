@@ -263,19 +263,32 @@ export function isCudaUnavailableError(error) {
   return CUDA_UNAVAILABLE_PATTERNS.some((pattern) => pattern.test(details));
 }
 
-export function terminateProcessTree(child, { platform = process.platform, spawnProcess = spawn } = {}) {
+export function terminateProcessTree(child, { platform = process.platform, spawnProcess = spawn, timeoutMs = 3000 } = {}) {
   if (!child?.pid) return Promise.resolve();
   if (platform !== 'win32') {
     child.kill('SIGTERM');
     return Promise.resolve();
   }
   return new Promise((resolveTermination) => {
-    const killer = spawnProcess('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, shell: false });
-    killer.once('error', () => {
-      child.kill();
+    let settled = false;
+    let timer;
+    const finish = (fallbackKill = false) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (fallbackKill) {
+        try { child.kill(); } catch { /* Process may have already exited. */ }
+      }
       resolveTermination();
-    });
-    killer.once('close', () => resolveTermination());
+    };
+    const killer = spawnProcess('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, shell: false, stdio: 'ignore' });
+    timer = setTimeout(() => {
+      try { killer.kill(); } catch { /* Ignore killer termination errors. */ }
+      finish(true);
+    }, timeoutMs);
+    timer.unref?.();
+    killer.once('error', () => finish(true));
+    killer.once('close', (code) => finish(code !== 0));
   });
 }
 

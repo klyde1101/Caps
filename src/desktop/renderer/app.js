@@ -409,7 +409,8 @@ function updateElapsed() {
 
 const progressStages = {
   queued: 'Queued', preparing: 'Preparing model', 'inspecting-input': 'Inspecting file',
-  'locating-whisperx': 'Preparing model', 'transcribing-and-aligning': 'Processing speech',
+  'locating-whisperx': 'Preparing model', 'starting-engine': 'Starting engine…',
+  'loading-model': 'Loading model…', 'transcribing-and-aligning': 'Processing speech',
   transcribing: 'Transcribing', 'awaiting-alignment': 'Awaiting alignment', aligning: 'Aligning words',
   recovering: 'Recovering speech with Turbo', 'awaiting-export': 'Waiting to save',
   finishing: 'Finishing transcription', 'grouping-captions': 'Grouping captions', validating: 'Validating',

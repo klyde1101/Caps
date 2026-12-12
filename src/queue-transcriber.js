@@ -73,6 +73,7 @@ export async function createWorker(options = {}) {
       return send('transcribe', { path: request.inputPath, model: selection, fileIndex });
     },
     async align() { return (await send('align', { metrics: options.calibrate === true })).aligned; },
+    async warmup() { await send('warmup'); },
     async release() { await send('release'); },
     async reset() { await send('reset'); },
     async close() {
@@ -92,6 +93,19 @@ export async function createQueueTranscriber(options = {}) {
   const recoverable = error => /CUDA_UNAVAILABLE|out of memory|out_of_memory|cublas|cudnn|cuda.*(?:error|failed|unavailable|driver)/i.test((error.stderr ?? '') + error.message);
   const factory = options.createWorker ?? createWorker;
   return {
+    async warm(request = {}) {
+      const runtimeOptions = { ...options, ...Object.fromEntries(
+        ['whisperxPath', 'device', 'deviceIndex', 'computeType'].map((key) => [key, request[key] ?? options[key]])
+      ) };
+      const automatic = (request.processingPolicy ?? request.device ?? options.device ?? 'auto') === 'auto';
+      if (cpuFallback) {
+        runtimeOptions.device = 'cpu';
+        runtimeOptions.computeType = 'default';
+      } else if (automatic && runtimeOptions.device === 'cuda') runtimeOptions.device = 'auto';
+      const key = JSON.stringify([runtimeOptions.whisperxPath, runtimeOptions.device, runtimeOptions.deviceIndex, runtimeOptions.computeType]);
+      if (!workers.has(key)) workers.set(key, await factory(runtimeOptions));
+      await workers.get(key).warmup?.();
+    },
     async transcribe(request, fileIndex) {
       const runtimeOptions = { ...options, ...Object.fromEntries(
         ['whisperxPath', 'device', 'deviceIndex', 'computeType'].map((key) => [key, request[key] ?? options[key]])

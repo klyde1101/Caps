@@ -64,6 +64,7 @@ class QueueWorker:
             torch.cuda.set_device(args.device_index)
         self.device = f'cuda:{args.device_index}' if self.cuda else 'cpu'
         self.model = self.selection = None
+        self.imported = False
         self.transcripts = []
 
 
@@ -73,10 +74,29 @@ class QueueWorker:
         if self.cuda:
             self.torch.cuda.empty_cache()
 
-    def load(self, selection):
+    def ensure_imports(self):
+        if self.imported:
+            return
+        started = time.perf_counter()
+        import whisperx.asr  # noqa: F401
+        import whisperx.alignment  # noqa: F401
+        self.imported = True
+        print('[CapsTiming] ' + json.dumps({'stage': 'whisperx-imports',
+            'seconds': time.perf_counter() - started, 'device': self.device}), file=sys.stderr, flush=True)
+
+    def warmup(self, command):
+        self.ensure_imports()
+        reply(command, warmed=True, device=self.device)
+
+    def load(self, selection, file_index=None):
         if self.selection == selection:
             return
         self.release()
+        if not self.imported and file_index is not None:
+            progress(file_index, 'starting-engine', 0)
+        self.ensure_imports()
+        if file_index is not None:
+            progress(file_index, 'loading-model', 0)
         started = time.perf_counter()
         import whisperx
         self.model = whisperx.load_model(selection, 'cuda' if self.cuda else 'cpu',
@@ -96,9 +116,10 @@ class QueueWorker:
 
     def transcribe(self, command):
         from whisperx.audio import load_audio
+        index = command['fileIndex']
         started = time.perf_counter()
         try:
-            self.load(command['model'])
+            self.load(command['model'], file_index=index)
         except RuntimeError as error:
             if not (self.cuda and self.args.device == 'auto' and re.search(
                 r'CUDA_UNAVAILABLE|not compiled with cuda|cuda (?:is|was) not available|no cuda|no nvidia driver|cuda driver version|(?:cudnn|cublas).*(?:not found|could not|cannot)', str(error), re.I)):
@@ -106,8 +127,7 @@ class QueueWorker:
             self.release()
             self.cuda, self.device = False, 'cpu'
             print('[Caps] CUDA initialization failed; retrying recognition on CPU.', flush=True)
-            self.load(command['model'])
-        index = command['fileIndex']
+            self.load(command['model'], file_index=index)
         emit = progress
         emit(index, 'transcribing', 0)
         audio = load_audio(command['path'])
@@ -165,6 +185,8 @@ def main():
             command = json.loads(line.decode('utf-8'))
             if command['action'] == 'transcribe':
                 worker.transcribe(command)
+            elif command['action'] == 'warmup':
+                worker.warmup(command)
             elif command['action'] == 'align':
                 worker.align(command)
             elif command['action'] == 'release':

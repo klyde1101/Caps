@@ -53,3 +53,110 @@ test('errors and device changes discard cached engines; concurrent acquisition i
   assert.equal(engines.length, 3); assert.equal(engines[1].closes, 1);
   await pool.shutdown();
 });
+
+test('prewarm warms in background and acquire reuses the same engine', async () => {
+  const engines = [], timers = [];
+  const pool = createWarmTranscriberPool({
+    schedule: callback => { const timer = { callback }; timers.push(timer); return timer; },
+    unschedule: timer => { if (timer) timer.cancelled = true; },
+    factory: async options => {
+      const engine = {
+        options, warms: 0, resets: 0, closes: 0,
+        async warm() { engine.warms++; },
+        async transcribe() {}, async align() { return []; },
+        async reset() { engine.resets++; }, async close() { engine.closes++; }
+      };
+      engines.push(engine);
+      return engine;
+    }
+  });
+  await pool.prewarm({ device: 'cuda', deviceIndex: 0 });
+  assert.equal(engines.length, 1);
+  assert.equal(engines[0].warms, 1);
+  assert.equal(timers.length, 1);
+
+  const leased = await pool.acquire({ device: 'cuda', deviceIndex: 0 });
+  assert.equal(engines.length, 1);
+  assert.equal(timers[0].cancelled, true);
+  await leased.transcribe('clip');
+  await leased.close();
+  assert.equal(engines[0].resets, 1);
+  await pool.shutdown();
+  assert.equal(engines[0].closes, 1);
+});
+
+test('acquire during in-flight prewarm attaches to the warming engine and shutdown cancels it cleanly', async () => {
+  let finishWarm;
+  const engines = [];
+  const pool = createWarmTranscriberPool({
+    factory: async options => {
+      const engine = {
+        options, warms: 0, resets: 0, closes: 0,
+        async warm() {
+          engine.warms++;
+          await new Promise(resolve => { finishWarm = resolve; });
+        },
+        async transcribe() {}, async align() { return []; },
+        async reset() { engine.resets++; }, async close() { engine.closes++; }
+      };
+      engines.push(engine);
+      return engine;
+    }
+  });
+
+  const warming = pool.prewarm({ device: 'auto' });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const acquiring = pool.acquire({ device: 'auto' });
+  finishWarm();
+  await warming;
+  const leased = await acquiring;
+  assert.equal(engines.length, 1);
+  await leased.close();
+
+  // Shutdown while warming aborts and closes the engine cleanly.
+  const pool2Engines = [];
+  let releaseWarm2;
+  const pool2 = createWarmTranscriberPool({
+    factory: async options => {
+      const engine = {
+        options, closes: 0,
+        async warm() { await new Promise(resolve => { releaseWarm2 = resolve; }); },
+        async close() { engine.closes++; }
+      };
+      pool2Engines.push(engine);
+      return engine;
+    }
+  });
+  const warming2 = pool2.prewarm({ device: 'auto' });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  const shuttingDown = pool2.shutdown();
+  releaseWarm2();
+  await Promise.all([warming2, shuttingDown]);
+  assert.equal(pool2Engines[0].options.signal.aborted, true);
+  assert.equal(pool2Engines[0].closes, 1);
+});
+
+test('failed prewarm discards the broken engine without poisoning later acquire', async () => {
+  let attempt = 0;
+  const engines = [];
+  const pool = createWarmTranscriberPool({
+    factory: async options => {
+      attempt++;
+      const engine = {
+        options, closes: 0,
+        async warm() { if (attempt === 1) throw new Error('warm failed'); },
+        async transcribe() {}, async align() { return []; },
+        async reset() {}, async close() { engine.closes++; }
+      };
+      engines.push(engine);
+      return engine;
+    }
+  });
+  await pool.prewarm({ device: 'auto' });
+  assert.equal(engines.length, 1);
+  assert.equal(engines[0].closes, 1);
+  const leased = await pool.acquire({ device: 'auto' });
+  assert.equal(engines.length, 2);
+  await leased.close();
+  await pool.shutdown();
+});

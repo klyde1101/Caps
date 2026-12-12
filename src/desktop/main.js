@@ -205,12 +205,8 @@ function registerIpcHandlers(settings) {
   });
   ipcMain.handle(IPC_CHANNELS.DELETE_MODEL, safeHandler(async (_event, id) => {
     await downloadsReady;
-    const { target } = modelDownloads.paths(id);
-    const busy = () => jobs.active || admittingJobs > 0;
-    if (busy()) throw Object.assign(new Error('Finish or cancel the current job before deleting a model.'), { code: 'MODEL_BUSY' });
-    // The renderer's modal owns confirmation and focus. Admission is rechecked
-    // here, independently of the dialog, before any filesystem mutation.
-    if (busy()) throw Object.assign(new Error('A job has started. The model was not deleted.'), { code: 'MODEL_BUSY' });
+    modelDownloads.paths(id);
+    if (jobs.active || admittingJobs > 0) throw Object.assign(new Error('Finish or cancel the current job before deleting a model.'), { code: 'MODEL_BUSY' });
     const snapshot = await modelDownloads.deleteModel(id);
     diagnosticsCache = undefined;
     const stored = await settings.read();
@@ -397,6 +393,7 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   void createSplashWindow();
+  void mediaPreviews.prune({ removePartials: true }).catch(() => {});
   downloadsReady = modelDownloads.initialize().catch(error => startupLog('download-state-failed', error));
   registerIpcHandlers(createSettingsStore(app.getPath('userData')));
   createWindow();

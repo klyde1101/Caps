@@ -62,4 +62,6 @@ Original Caps code is licensed under [MIT](LICENSE). Privacy Policy, Terms of Us
 
 ## Version history
 
-1.0.0-beta.1 (first beta candidate): WhisperX Turbo/Small, live queues, caption editor, Settings, Automatic fallback, startup diagnostics, app updates, offline legal documents, graphical uninstall and the pre-testing fixes. See [release checks](docs/release-checks.md) for remaining publication work.
+- **1.0.0-beta.3**: Waits for the update installer to finish after closing the window (fixing a shutdown timing issue that could leave downloaded updates pending) and reports update installation failures with details in Settings > Updates. See [beta.3 notes](docs/release-1.0.0-beta.3.md).
+- **1.0.0-beta.2**: Added millisecond-precision start/end timing edits in the caption review screen with live playback updates, and simplified exports to SRT-only (leaving any previous TTML files untouched). See [beta.2 notes](docs/release-1.0.0-beta.2.md).
+- **1.0.0-beta.1** (first beta candidate): WhisperX Turbo/Small, live queues, caption editor, Settings, Automatic fallback, startup diagnostics, app updates, offline legal documents, graphical uninstall and the pre-testing fixes. See [release checks](docs/release-checks.md) for remaining publication work.

@@ -31,3 +31,18 @@ test('caption saves reject an external edit that occurs after the first read',as
  const {previewToken}=store.register({outputPath});await assert.rejects(store.save({previewToken,original,changes:[{index:1,text:'Local'}]}),{code:'OUTPUT_CONFLICT'});assert.match(await readFile(outputPath,'utf8'),/External/);
  }finally{await rm(root,{recursive:true,force:true});}
 });
+test('CUDA-to-CPU fallback reuses one default-computeType CPU worker across explicit computeType requests',async()=>{
+ const created=[];
+ const queue=await createQueueTranscriber({createWorker:async({device,computeType})=>{
+  created.push({device,computeType}); const items=[];
+  return {async transcribe(_request,index){if(device==='auto' && index===1)throw Error('CUDA out of memory');items.push({fileIndex:index,srt:'aligned'});},async align(){return items;},async release(){},async close(){}};
+ }});
+ try{
+  await queue.transcribe({inputPath:'0.wav',device:'cuda',processingPolicy:'auto',computeType:'float16'},0);
+  await queue.transcribe({inputPath:'1.wav',device:'cuda',processingPolicy:'auto',computeType:'float16'},1);
+  await queue.transcribe({inputPath:'2.wav',device:'cuda',processingPolicy:'auto',computeType:'default'},2);
+  await queue.transcribe({inputPath:'3.wav',device:'cuda',processingPolicy:'auto',computeType:'float16'},3);
+  assert.deepEqual(created,[{device:'auto',computeType:'float16'},{device:'cpu',computeType:'default'}]);
+  assert.deepEqual((await queue.align()).map(x=>x.fileIndex),[0,1,2,3]);
+ }finally{await queue.close();}
+});

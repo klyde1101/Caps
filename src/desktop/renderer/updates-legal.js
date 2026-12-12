@@ -1,4 +1,28 @@
-export function mountUpdatesAndLegal(api, root = document) {
+const DEFAULT_NOTICE_CHUNK_SIZE = 80_000;
+
+export function sliceNoticeChunks(text, chunkSize = DEFAULT_NOTICE_CHUNK_SIZE) {
+  const source = String(text ?? '');
+  if (!source.length) return [];
+  const limit = Math.max(1, Number(chunkSize) || DEFAULT_NOTICE_CHUNK_SIZE);
+  const chunks = [];
+  let offset = 0;
+  while (offset < source.length) {
+    let end = Math.min(source.length, offset + limit);
+    if (end < source.length) {
+      const newline = source.lastIndexOf('\n', end);
+      if (newline > offset) {
+        chunks.push(source.slice(offset, newline));
+        offset = newline + 1;
+        continue;
+      }
+    }
+    chunks.push(source.slice(offset, end));
+    offset = end;
+  }
+  return chunks;
+}
+
+export function mountUpdatesAndLegal(api, root = document, { noticeChunkSize = DEFAULT_NOTICE_CHUNK_SIZE } = {}) {
   const $ = selector => root.querySelector(selector);
   const toggle = $('#automatic-updates'), check = $('#check-app-update'), status = $('#app-update-status');
   const progress = $('#app-update-progress'), documentChoice = $('#legal-document'), content = $('#legal-document-content');
@@ -32,8 +56,38 @@ export function mountUpdatesAndLegal(api, root = document) {
       const text = await api.getLegalDocument(documentChoice.value);
       if (current !== request) return;
       if (documentChoice.value === 'notices') {
-        const notice = root.createElement('p'); notice.textContent = text;
-        content.replaceChildren(notice); $('#legal-document-status').textContent = '';
+        const chunks = sliceNoticeChunks(text, noticeChunkSize);
+        if (!chunks.length) {
+          content.replaceChildren();
+          $('#legal-document-status').textContent = '';
+          return;
+        }
+        let shown = 1;
+        const first = root.createElement('p');
+        first.textContent = chunks[0];
+        if (chunks.length === 1) {
+          content.replaceChildren(first);
+          $('#legal-document-status').textContent = '';
+          return;
+        }
+        const loadMore = root.createElement('button');
+        loadMore.type = 'button';
+        loadMore.className = 'ghost';
+        const updateMoreLabel = () => {
+          loadMore.textContent = `Load more notices (${shown} of ${chunks.length} sections shown)`;
+        };
+        updateMoreLabel();
+        loadMore.addEventListener('click', () => {
+          if (current !== request || shown >= chunks.length) return;
+          const next = root.createElement('p');
+          next.textContent = chunks[shown];
+          shown += 1;
+          content.insertBefore(next, loadMore);
+          if (shown >= chunks.length) loadMore.remove();
+          else updateMoreLabel();
+        });
+        content.replaceChildren(first, loadMore);
+        $('#legal-document-status').textContent = '';
         return;
       }
       const sections = text.trim().split(/\r?\n\s*\r?\n/);

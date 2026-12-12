@@ -97,8 +97,10 @@ export async function createQueueTranscriber(options = {}) {
         ['whisperxPath', 'device', 'deviceIndex', 'computeType'].map((key) => [key, request[key] ?? options[key]])
       ) };
       const automatic = (request.processingPolicy ?? request.device ?? options.device ?? 'auto') === 'auto';
-      if (cpuFallback) runtimeOptions.device = 'cpu';
-      else if (automatic && runtimeOptions.device === 'cuda') runtimeOptions.device = 'auto';
+      if (cpuFallback) {
+        runtimeOptions.device = 'cpu';
+        runtimeOptions.computeType = 'default';
+      } else if (automatic && runtimeOptions.device === 'cuda') runtimeOptions.device = 'auto';
       const key = JSON.stringify([runtimeOptions.whisperxPath, runtimeOptions.device, runtimeOptions.deviceIndex, runtimeOptions.computeType]);
       for (const [otherKey, worker] of workers) if (key !== otherKey) await worker.release();
       try {
@@ -113,7 +115,7 @@ export async function createQueueTranscriber(options = {}) {
         workers.clear();
         options.onOutput?.('CUDA unavailable or VRAM exhausted; retrying on CPU.\n', 'stderr');
         const worker = await factory({ ...runtimeOptions, device: 'cpu', computeType: 'default' });
-        const cpuKey = JSON.stringify([runtimeOptions.whisperxPath, 'cpu', runtimeOptions.deviceIndex, runtimeOptions.computeType]);
+        const cpuKey = JSON.stringify([runtimeOptions.whisperxPath, 'cpu', runtimeOptions.deviceIndex, 'default']);
         workers.set(cpuKey, worker);
         for (const item of [...history, { request, fileIndex }]) await worker.transcribe(item.request, item.fileIndex);
         history.push({ request, fileIndex });

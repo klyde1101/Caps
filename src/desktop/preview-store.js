@@ -41,7 +41,6 @@ export function createPreviewStore(dependencies = {}) {
       }
       saving = true;
       const outputPath = entries.get(previewToken);
-      const temporary = `${outputPath}.${randomUUID()}.tmp`;
       try {
         const current = await loadFile(outputPath, 'utf8');
         const cues = parseSrt(current);
@@ -76,17 +75,24 @@ export function createPreviewStore(dependencies = {}) {
           if (error) throw new DesktopRequestError('INVALID_REQUEST', error);
         }
         const content = exportSrt(cues);
-        await writeFile(temporary, content, { encoding: 'utf8', flag: 'wx' });
         if (await loadFile(outputPath, 'utf8') !== current) {
           throw new DesktopRequestError('OUTPUT_CONFLICT', 'This SRT changed during saving. Your corrections have been retained.');
         }
-        if (process.platform === 'win32') await (dependencies.lockedSave ?? lockedCaptionSave)(outputPath, current, content);
-        else await rename(temporary, outputPath);
+        if (process.platform === 'win32') {
+          await (dependencies.lockedSave ?? lockedCaptionSave)(outputPath, current, content);
+        } else {
+          const temporary = `${outputPath}.${randomUUID()}.tmp`;
+          try {
+            await writeFile(temporary, content, { encoding: 'utf8', flag: 'wx' });
+            await rename(temporary, outputPath);
+          } finally {
+            await rm(temporary, { force: true });
+          }
+        }
         cachedToken = undefined;
         return { saved: changes.length, original: content };
       } finally {
         saving = false;
-        await rm(temporary, { force: true });
       }
     },
 

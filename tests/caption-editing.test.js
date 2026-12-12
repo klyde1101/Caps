@@ -70,3 +70,19 @@ test('external SRT edits are protected from stale editor saves', async () => {
     assert.equal(await readFile(outputPath, 'utf8'), external);
   });
 });
+
+test('Windows caption saves do not create a temporary file beside the SRT', async (t) => {
+  if (process.platform !== 'win32') return t.skip('Windows-only locked save path');
+  await fixture(async ({ root, outputPath, original }) => {
+    let entriesDuringSave;
+    const store = createPreviewStore({
+      lockedSave: async (target, _expected, content) => {
+        entriesDuringSave = await readdir(root);
+        await writeFile(target, content, 'utf8');
+      }
+    });
+    const { previewToken } = store.register({ outputPath }, join(root, 'source.mp4'));
+    await store.save({ previewToken, original, changes: [{ index: 1, text: 'Clean save.' }] });
+    assert.deepEqual(entriesDuringSave, ['captions.srt']);
+  });
+});

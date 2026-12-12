@@ -1,13 +1,62 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, stat, rename, rm } from 'node:fs/promises';
-import { join, extname } from 'node:path';
+import { lstat, mkdir, readdir, rename, rm, stat, unlink, utimes } from 'node:fs/promises';
+import { extname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-export function createMediaPreview({ root, inputForToken, ffmpeg, start = spawn }) {
+const DEFAULT_MAX_CACHE_BYTES = 512 * 1024 * 1024;
+const PREVIEW_FILE = /^[a-f0-9]{64}\.mp4$/;
+const PARTIAL_FILE = /^[a-f0-9]{64}\.mp4\.partial\.mp4$/;
+
+export function createMediaPreview({ root, inputForToken, ffmpeg, start = spawn, maxCacheBytes = DEFAULT_MAX_CACHE_BYTES }) {
   const pending = new Map(), children = new Set();
+  const directory = resolve(root, 'data', 'preview-cache');
+
+  async function safeUnlink(filePath) {
+    const resolved = resolve(filePath);
+    if (!resolved.startsWith(directory + sep)) return false;
+    const info = await lstat(resolved).catch(() => null);
+    if (!info || info.isSymbolicLink() || !info.isFile()) return false;
+    try {
+      await unlink(resolved);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function prune({ removePartials = false, keep = null } = {}) {
+    const dirInfo = await lstat(directory).catch(() => null);
+    if (!dirInfo || dirInfo.isSymbolicLink() || !dirInfo.isDirectory()) return;
+    const entries = await readdir(directory, { withFileTypes: true }).catch(() => []);
+    const keepResolved = keep ? resolve(keep) : null;
+    const cached = [];
+    for (const entry of entries) {
+      if (entry.isSymbolicLink() || !entry.isFile()) continue;
+      const entryPath = resolve(directory, entry.name);
+      if (!entryPath.startsWith(directory + sep)) continue;
+      if (removePartials && PARTIAL_FILE.test(entry.name)) {
+        await safeUnlink(entryPath);
+        continue;
+      }
+      if (!PREVIEW_FILE.test(entry.name)) continue;
+      const info = await lstat(entryPath).catch(() => null);
+      if (!info || info.isSymbolicLink() || !info.isFile()) continue;
+      cached.push({ path: entryPath, size: info.size, mtimeMs: info.mtimeMs });
+    }
+    let total = cached.reduce((sum, item) => sum + item.size, 0);
+    if (total <= maxCacheBytes) return;
+    cached.sort((left, right) => left.mtimeMs - right.mtimeMs);
+    for (const item of cached) {
+      if (total <= maxCacheBytes) break;
+      if (keepResolved && item.path === keepResolved) continue;
+      if (await safeUnlink(item.path)) total -= item.size;
+    }
+  }
+
   return {
     close() { for (const child of children) child.kill(); },
+    prune,
     async create(token, progress = () => {}) {
       if (typeof token !== 'string') throw Error('Invalid media preview.');
       const input = inputForToken(token);
@@ -15,14 +64,18 @@ export function createMediaPreview({ root, inputForToken, ffmpeg, start = spawn 
       const info = await stat(input);
       const key = createHash('sha256').update(`${input}:${info.size}:${info.mtimeMs}`).digest('hex');
       if (pending.has(key)) return pending.get(key);
-      const directory = join(root, 'data', 'preview-cache');
       const target = join(directory, `${key}.mp4`);
-      if ((await stat(target).catch(() => null))?.size > 0) return pathToFileURL(target).href;
+      const existing = await lstat(target).catch(() => null);
+      if (existing && !existing.isSymbolicLink() && existing.isFile() && existing.size > 0) {
+        const now = new Date();
+        await utimes(target, now, now).catch(() => {});
+        return pathToFileURL(target).href;
+      }
       const task = (async () => {
         await mkdir(directory, { recursive: true });
         const temporary = target + '.partial.mp4';
         try {
-          await new Promise((resolve, reject) => {
+          await new Promise((resolvePromise, reject) => {
             const child = start(ffmpeg, ['-nostdin', '-hide_banner', '-y', '-i', input,
               '-map', '0:v:0?', '-map', '0:a:0?', '-vf', "scale='min(1280,iw)':-2", '-c:v', 'libx264',
               '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k',
@@ -40,9 +93,10 @@ export function createMediaPreview({ root, inputForToken, ffmpeg, start = spawn 
               for (const line of lines) { const match = /^out_time_us=(\d+)$/.exec(line); if (match) { const seconds = +match[1] / 1e6; progress({ previewToken: token, seconds, percent: duration ? Math.min(99, seconds / duration * 100) : null }); } }
             });
             child.once('error', error => { children.delete(child); reject(error); });
-            child.once('close', code => { children.delete(child); if (code === 0) resolve(); else reject(Error('Could not create a compatible preview. ' + errors.slice(-800))); });
+            child.once('close', code => { children.delete(child); if (code === 0) resolvePromise(); else reject(Error('Could not create a compatible preview. ' + errors.slice(-800))); });
           });
           await rename(temporary, target);
+          await prune({ removePartials: false, keep: target }).catch(() => {});
           progress({ previewToken: token, percent: 100 });
           return pathToFileURL(target).href;
         } finally { await rm(temporary, { force: true }); }

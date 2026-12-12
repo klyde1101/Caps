@@ -161,10 +161,13 @@ function assertTrustedSender(event) {
   if (!trusted) throw Object.assign(new Error('Untrusted IPC sender.'), { code: 'UNTRUSTED_SENDER' });
 }
 
-async function resolveRuntimeRequest(request) {
+async function resolveRuntimeRequests(requests, fresh = true) {
   const { resolveDesktopRuntimeRequest } = await import('./runtime-request.js');
-  const settings = { read: async () => request };
-  return resolveDesktopRuntimeRequest(request, { diagnostics: await getDiagnostics(settings) });
+  const media = requests.find(request => !/\.srt$/i.test(request.inputPath));
+  if (!media) return requests;
+  const settings = { read: async () => media };
+  const diagnostics = await getDiagnostics(settings, fresh);
+  return requests.map(request => resolveDesktopRuntimeRequest(request, { diagnostics }));
 }
 
 function safeHandler(handler) {
@@ -242,7 +245,7 @@ function registerIpcHandlers(settings) {
   }));
 
   ipcMain.handle(IPC_CHANNELS.START_JOB, jobHandler(async (event, value) => {
-    const request = await resolveRuntimeRequest(validateStartRequest(value));
+    const [request] = await resolveRuntimeRequests([validateStartRequest(value)]);
     const finalOutputPath = await prepareOutput({ inputPath: request.inputPath, outputPath: request.outputPath ?? captionOutputPath(request.inputPath, request.grouping?.orientation), overwrite: request.overwrite });
     const forwarder = createJobEventForwarder((type, payload) => { if (type !== 'log') { if (Number.isFinite(payload.percent) && payload.percent > 0 && !payload.indeterminate) mainWindow?.setProgressBar(Math.min(.99, payload.percent / 100)); else mainWindow?.setProgressBar(2, { mode: 'indeterminate' }); } event.sender.send(type === 'log' ? IPC_CHANNELS.JOB_LOG : IPC_CHANNELS.JOB_PROGRESS, payload); });
     try {
@@ -268,7 +271,7 @@ function registerIpcHandlers(settings) {
   }));
 
   ipcMain.handle(IPC_CHANNELS.START_BATCH, jobHandler(async (event, values) => {
-    const requests = await Promise.all(validateBatchRequests(values).map(resolveRuntimeRequest));
+    const requests = await resolveRuntimeRequests(validateBatchRequests(values));
     for (const request of requests) {
       await prepareOutput({ inputPath: request.inputPath, outputPath: request.outputPath, overwrite: request.overwrite });
     }
@@ -280,8 +283,8 @@ function registerIpcHandlers(settings) {
     }
   }));
 
-  const prepareQueueRequests = async (values) => {
-    const requests = await Promise.all(validateBatchRequests(values).map(resolveRuntimeRequest));
+  const prepareQueueRequests = async (values, fresh = true) => {
+    const requests = await resolveRuntimeRequests(validateBatchRequests(values), fresh);
     for (const request of requests) await prepareOutput({ inputPath: request.inputPath, outputPath: request.outputPath, overwrite: request.overwrite });
     return requests;
   };
@@ -295,7 +298,7 @@ function registerIpcHandlers(settings) {
   }));
   ipcMain.handle(IPC_CHANNELS.ADD_QUEUE, safeHandler(async (_event, value) => {
     const { queueId, requests } = validateQueueChange(value);
-    return jobs.enqueue(queueId, await prepareQueueRequests(requests));
+    return jobs.enqueue(queueId, await prepareQueueRequests(requests, false));
   }));
   ipcMain.handle(IPC_CHANNELS.MOVE_QUEUE, safeHandler(async (_event, value) => {
     const { queueId, itemId, beforeId } = validateQueueChange(value, true);

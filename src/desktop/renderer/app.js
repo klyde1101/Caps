@@ -163,6 +163,10 @@ async function chooseInput() {
 
 function selectedFile() { return selectedFiles[selectedIndex]; }
 
+window.addEventListener('focus', () => {
+  if (!batchRunning && settings.device !== 'cpu' && selectedFiles.length) void loadStartupDiagnostics(true);
+});
+
 function updateReadyStatus() { updateGenerateButton(); }
 
 function updateGenerateButton() {
@@ -936,7 +940,7 @@ function updateModelControls() {
     card.dataset.disabled = 'false';
     const info = modelInformation(spec.id, hardware);
     card.querySelector('[data-size]').textContent = info.modelSize + ' GB';
-    card.querySelector('[data-vram]').textContent = '~' + info.gpuVramGiB + ' GB';
+    card.querySelector('[data-vram]').textContent = '~' + info.gpuVramGB + ' GB';
     const runtime = getModelStatus(spec.id, hardware, { device: $('#setting-device').value,
       deviceIndex: Number($('#setting-device-index').value || 0) }, { ignoreInstallation: true });
     card.querySelector('[data-ram]').textContent = (runtime.device === 'cpu' ? info.cpuRamGiB : info.gpuRamGiB) + ' GB';

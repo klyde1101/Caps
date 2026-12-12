@@ -18,14 +18,14 @@ test('healthy 8 GB CUDA models have no warning; equality fits and only insuffici
   for (const spec of AVAILABLE_MODELS) {
     assert.equal(getModelStatus(spec.id, hw, 'cuda').status, 'ready');
     assert.equal(getModelStatus(spec.id, hw, 'cuda').reason, '');
-    hw.cuda.devices[0].freeMemoryBytes = spec.gpuVramGiB * GiB;
+    hw.cuda.devices[0].freeMemoryBytes = spec.gpuVramGB * 1e9;
     assert.equal(getModelStatus(spec.id, hw, 'cuda').status, 'ready');
     hw.cuda.devices[0].freeMemoryBytes -= 1;
     assert.equal(getModelStatus(spec.id, hw, 'cuda').status, 'insufficient_vram');
     hw.cuda.devices[0].freeMemoryBytes = 8 * GiB;
   }
   hw.cuda.devices[0].freeMemoryBytes = 2 * GiB;
-  assert.equal(getModelStatus('large-v3-turbo', hw, 'cuda').reason, 'Not enough VRAM: recommended ~4 GiB, 2 GiB available');
+  assert.equal(getModelStatus('large-v3-turbo', hw, 'cuda').reason, 'Not enough VRAM: recommended ~4 GB, 2.15 GB available');
   assert.equal(getModelStatus('small', hw, 'cuda').status, 'ready');
   hw.cuda.devices.push({ index: 1, totalMemoryBytes: 12 * GiB, freeMemoryBytes: 12 * GiB });
   assert.equal(getModelStatus('large-v3-turbo', hw, { device: 'cuda', deviceIndex: 1 }).status, 'ready');

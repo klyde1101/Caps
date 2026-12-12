@@ -1,13 +1,13 @@
 export const DEFAULT_MODEL = 'large-v3-turbo';
 export const NO_MODEL = 'none';
-// VRAM uses GiB everywhere (1 GiB = 1024^3 bytes). Unmeasured FP16 budgets
+// VRAM budgets use decimal GB (1 GB = 1e9 bytes). Unmeasured FP16 budgets
 // include alignment; UI labels these recommendations, not verified requirements.
 // Sizes are rounded from the installed CTranslate2 model directories. CPU uses INT8.
 export const AVAILABLE_MODELS = Object.freeze([
   Object.freeze({ id: 'large-v3-turbo', label: 'Large v3 Turbo', descriptor: 'Accurate', modelSizeGB: 1.62,
-    gpuVramGiB: 4, gpuRamGiB: 8, cpuRamGiB: 12, cudaComputeType: 'float16', cpuComputeType: 'int8', vramVerified: false }),
+    gpuVramGB: 4, gpuRamGiB: 8, cpuRamGiB: 12, cudaComputeType: 'float16', cpuComputeType: 'int8', vramVerified: false }),
   Object.freeze({ id: 'small', label: 'Small', descriptor: 'Fast', modelSizeGB: .49,
-    gpuVramGiB: 2, gpuRamGiB: 4, cpuRamGiB: 6, cudaComputeType: 'float16', cpuComputeType: 'int8', vramVerified: false })
+    gpuVramGB: 2, gpuRamGiB: 4, cpuRamGiB: 6, cudaComputeType: 'float16', cpuComputeType: 'int8', vramVerified: false })
 ]);
 
 export function isSupportedModel(model) {
@@ -24,7 +24,7 @@ export function modelInstalled(id, hardware = {}) {
   return hardware.models?.some(model => model.id === id && model.installed) === true;
 }
 
-const gb = bytes => Number((bytes / 1024 ** 3).toFixed(2)).toString();
+const gb = bytes => Number((bytes / 1e9).toFixed(2)).toString();
 export function getModelStatus(model, hardware = {}, deviceSetting = 'auto', { ignoreInstallation = false } = {}) {
   const spec = AVAILABLE_MODELS.find(({ id }) => id === (typeof model === 'string' ? model : model?.id));
   const { device = 'auto', deviceIndex = 0 } = typeof deviceSetting === 'string' ? { device: deviceSetting } : deviceSetting;
@@ -48,13 +48,13 @@ export function getModelStatus(model, hardware = {}, deviceSetting = 'auto', { i
       : 'CUDA runtime unavailable', { issue: 'cuda-runtime' });
   }
   const availableBytes = gpu.freeMemoryBytes ?? gpu.totalMemoryBytes;
-  const requiredBytes = spec.gpuVramGiB * 1024 ** 3;
+  const requiredBytes = spec.gpuVramGB * 1e9;
   if (!Number.isFinite(availableBytes)) return result('ready', 'Checking GPU memory', { device: 'cuda', pending: true });
   if (requiredBytes > availableBytes) {
     if (device === 'auto' && cpuAvailable) return cpu();
-    const shown = Number(gb(availableBytes)) >= spec.gpuVramGiB ? `<${spec.gpuVramGiB}` : gb(availableBytes);
-    return result('insufficient_vram', `Not enough VRAM: recommended ~${spec.gpuVramGiB} GiB, ${shown} GiB available`,
-      { issue: 'vram', requiredGiB: spec.gpuVramGiB, requiredBytes, availableBytes });
+    const shown = Number(gb(availableBytes)) >= spec.gpuVramGB ? `<${spec.gpuVramGB}` : gb(availableBytes);
+    return result('insufficient_vram', `Not enough VRAM: recommended ~${spec.gpuVramGB} GB, ${shown} GB available`,
+      { issue: 'vram', requiredGB: spec.gpuVramGB, requiredBytes, availableBytes });
   }
   return result('ready', '', { device: 'cuda', requiredBytes, availableBytes });
 }

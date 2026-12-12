@@ -12,11 +12,13 @@ function fixture(device = 'auto') {
 test('Generate follows the selected model, runtime, free memory and processing policy', () => {
   const options = fixture('cuda');
   assert.equal(generationAvailability(options).enabled, true);
+  options.diagnostics.cuda.devices[0].freeMemoryBytes = 3855 * 1024 ** 2; // RTX 3050 with 4.04 GB free.
+  assert.equal(generationAvailability(options).enabled, true);
   options.settings.model = 'small';
   assert.equal(generationAvailability(options).reason, 'Model not downloaded');
   options.settings.model = 'large-v3-turbo';
   options.diagnostics.cuda.devices[0].freeMemoryBytes = 2 * GiB;
-  assert.match(generationAvailability(options).reason, /Not enough VRAM: recommended ~4 GiB, 2 GiB available/);
+  assert.match(generationAvailability(options).reason, /Not enough VRAM: recommended ~4 GB, 2\.15 GB available/);
   options.settings.device = 'auto'; // CPU fallback is a healthy, supported setup.
   assert.equal(generationAvailability(options).enabled, true);
   options.settings.device = 'cpu'; options.diagnostics.runtimes.cpu.available = false;

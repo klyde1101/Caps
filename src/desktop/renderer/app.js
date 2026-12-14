@@ -4,6 +4,7 @@ import { processingStep, queueRowPhase } from './processing-state.js';
 import { captionLayout, captionFits, DEFAULT_ORIENTATION, DEFAULT_FONT_SIZE, DEFAULT_CAPTION_FONT } from '../../captions/layout.js';
 import { createProgressTracker, formatRemaining } from './job-progress.js';
 import { createCaptionEditor } from './caption-editor.js';
+import { mountKaraokeStudio } from './karaoke-studio.js';
 import { mountReviewScreen } from './review-screen.js';
 import { mountPlayerControls } from './player-controls.js';
 import { settingsChanged } from './settings-draft.js';
@@ -14,7 +15,10 @@ import { mountUpdatesAndLegal } from './updates-legal.js';
 import { deviceRecommendation } from './device-recommendation.js';
 import { DEFAULT_MODEL, NO_MODEL, AVAILABLE_MODELS, isSupportedModel, modelLabel, modelCompatibility, getModelStatus, modelInformation } from '../../model-catalog.js';
 
-import { captionOutputPath } from '../../captions/output-path.js';
+import { captionOutputPath, karaokeOutputPath, sanitizeOutputSuffix } from '../../captions/output-path.js';
+import { DEFAULT_KARAOKE_STYLE, KARAOKE_BACKGROUNDS, KARAOKE_FONTS, KARAOKE_TEMPLATES, getKaraokeTemplate, normalizeKaraokeStyle, styleFromTemplate } from '../../karaoke/templates.js';
+import { mountColorWheel } from './color-wheel.js';
+import { animationLabel, buildTemplateSampleElement } from './template-preview.js';
 
 const $ = (selector) => document.querySelector(selector);
 const displayWording = value => String(value ?? '').replace(/\bGiB\b/g, 'GB').replace(/\bMiB\b/g, 'MB').replace(/\bVRAM\b/g, 'GPU memory').replace(/\bgraphics card\b/gi, 'GPU').replace(/\bprocessor\b/gi, 'CPU').replace(/NVIDIA CUDA/g, 'GPU').replace(/Automatic/g, 'Auto');
@@ -26,11 +30,29 @@ function createUiIcon(name) {
   return icon;
 }
 
+let karaokeStudio;
 const cueList = createCueList($('#preview-body'), $('.preview .table-wrap'), cue => makeCueRow(cue));
 const confirmModelDelete = createModelDeleteDialog($('#model-delete-dialog'));
-const captionEditor = createCaptionEditor(() => renderPreview(lastResult, $('#preview-search').value, 0), index => cueList.ensureCue(index));
+const captionEditor = createCaptionEditor(
+  () => renderPreview(lastResult, $('#preview-search').value, 0),
+  index => cueList.ensureCue(index),
+  () => karaokeStudio?.syncCues()
+);
+const playerControls = mountPlayerControls($('#caption-player'));
+karaokeStudio = mountKaraokeStudio({
+  video: $('#caption-video'),
+  canvas: $('#karaoke-canvas'),
+  staticOverlay: $('#video-caption'),
+  playerControls,
+  getEditedCues: (baseWordCues) => captionEditor.getWorkingCues(baseWordCues),
+  onToast: (message) => showToast(message),
+  onStylePersist: (style) => {
+    settings.karaoke = { enabled: Boolean(settings.karaoke?.enabled), ...normalizeKaraokeStyle(style) };
+    syncImportKaraokeControls();
+    void window.caps.saveSettings?.(settings).catch(() => {});
+  }
+});
 mountReviewScreen();
-mountPlayerControls($('#caption-player'));
 const settingsNavigation = createSettingsNavigation($('#settings-panel'), { onDiagnostics: () => refreshDiagnostics() });
 mountUpdatesAndLegal(window.caps);
 let modelCards;
@@ -40,7 +62,7 @@ const views = ['ready', 'processing', 'completed', 'failed'];
 const stageNames = {
   'inspecting-input': 'Inspecting input…', 'locating-whisperx': 'Locating WhisperX…',
   'transcribing-and-aligning': 'Transcribing and aligning speech…', 'grouping-captions': 'Grouping captions…',
-  validating: 'Validating output…', 'writing-output': 'Writing subtitle file…', complete: 'Complete'
+  validating: 'Validating output…', 'writing-output': 'Writing subtitle file…', 'rendering-karaoke': 'Rendering Karaoke MP4…', complete: 'Complete'
 };
 const recovery = {
   INVALID_INPUT: 'Choose a supported media file or a valid aligned SRT and try again.',
@@ -57,8 +79,9 @@ const defaults = {
   orientation: DEFAULT_ORIENTATION,
   fontSize: DEFAULT_FONT_SIZE,
   fontFamily: DEFAULT_CAPTION_FONT,
-  mode: 'social-media', language: 'en', model: DEFAULT_MODEL, whisperxPath: '', device: 'auto', deviceIndex: 0, computeType: 'default', outputBehavior: 'beside-input',
-  timing: { minDurationMs: 100, bridgeGapMs: 80 }
+  mode: 'social-media', language: 'en', model: DEFAULT_MODEL, whisperxPath: '', device: 'auto', deviceIndex: 0, computeType: 'default', outputBehavior: 'beside-input', outputSuffix: '',
+  timing: { minDurationMs: 100, bridgeGapMs: 80 },
+  karaoke: { enabled: false, ...DEFAULT_KARAOKE_STYLE }
 };
 const availableDevices = new Set(['auto', 'cpu', 'cuda']);
 const indexedDevices = new Set(['cuda']);
@@ -169,12 +192,36 @@ window.addEventListener('focus', () => {
 
 function updateReadyStatus() { updateGenerateButton(); }
 
+function updateStudioChrome() {
+  const modelId = settings.model && settings.model !== NO_MODEL ? settings.model : '';
+  const hasModel = Boolean(modelId && modelInstalled(modelId, environmentDiagnostics, downloadSnapshot));
+  const modelText = hasModel ? modelLabel(modelId) : 'No model installed';
+  const deviceMap = { auto: 'Auto', cuda: 'NVIDIA GPU', cpu: 'CPU' };
+  const deviceText = deviceMap[settings.device] ?? 'Auto';
+  const summaryModel = $('#summary-model');
+  const summaryDevice = $('#summary-device');
+  if (summaryModel) summaryModel.textContent = modelText;
+  if (summaryDevice) summaryDevice.textContent = deviceText;
+  const pill = $('#runtime-pill');
+  const pillLabel = $('#runtime-pill-label');
+  if (pill && pillLabel) {
+    pill.dataset.state = hasModel ? 'ready' : 'warning';
+    pillLabel.textContent = hasModel ? `${modelText} · ${deviceText}` : 'Model needed';
+  }
+}
+
 function updateGenerateButton() {
   const state = generationAvailability({ files: selectedFiles, settings,
     diagnostics: environmentDiagnostics, downloads: downloadSnapshot, running: batchRunning });
+  const editButton = $('#edit-captions');
+  if (editButton) {
+    editButton.hidden = !state.canEditSrt || deletingModel || batchRunning;
+    editButton.disabled = deletingModel || batchRunning;
+  }
   $('#start-job').disabled = !state.enabled || deletingModel;
   $('#ready-status').textContent = deletingModel ? 'Deleting model' : displayWording(state.reason);
   $('#open-model-settings').hidden = !state.openSettings || deletingModel;
+  updateStudioChrome();
 }
 
 function applyDownloadSnapshot(snapshot) {
@@ -303,15 +350,273 @@ function applyOrientation() {
   for (const button of document.querySelectorAll('[data-orientation].orientation-toggle')) {
     button.setAttribute('aria-pressed', String(button.dataset.orientation === layout.orientation));
   }
+  const summaryOutput = document.querySelector?.('#summary-output');
+  const customSuffix = String(settings.outputSuffix ?? '').trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '').replace(/^_+/, '').slice(0, 64);
+  const suffix = customSuffix || layout.orientation.replace(':', 'X');
+  if (summaryOutput) {
+    summaryOutput.textContent = settings.karaoke?.enabled
+      ? `*_${suffix}.srt + *_${suffix}_custom.mp4`
+      : `*_${suffix}.srt`;
+  }
+  const suffixInput = document.querySelector?.('#summary-suffix-input');
+  if (suffixInput) suffixInput.placeholder = `Default (${layout.orientation.replace(':', 'X')})`;
+}
+
+let importBgWheel;
+let importAvailableFonts = [];
+let importKaraokeInitialized = false;
+let importCustomFont = null;
+
+function renderImportFontOptions(query = '') {
+  const fontSelect = $('#import-karaoke-font');
+  const fontCount = $('#import-font-count');
+  if (!fontSelect) return;
+  const currentFont = settings.karaoke?.fontFamily ?? DEFAULT_KARAOKE_STYLE.fontFamily;
+  const normalized = query.trim().toLowerCase();
+  const filtered = normalized
+    ? importAvailableFonts.filter((font) => font.toLowerCase().includes(normalized))
+    : importAvailableFonts;
+  const hasCurrent = filtered.some((font) => font.toLowerCase() === currentFont.toLowerCase());
+  const list = hasCurrent ? filtered : [currentFont, ...filtered];
+
+  fontSelect.replaceChildren();
+  for (const font of list) {
+    const option = document.createElement('option');
+    option.value = font;
+    option.textContent = font;
+    option.style.fontFamily = `"${font}", sans-serif`;
+    fontSelect.append(option);
+  }
+  fontSelect.value = currentFont;
+  if (fontCount) {
+    fontCount.textContent = normalized
+      ? `${filtered.length} of ${importAvailableFonts.length} fonts`
+      : `${importAvailableFonts.length} PC fonts`;
+  }
+}
+
+function renderImportTemplateDropdown() {
+  const triggerPreview = $('#import-template-trigger-preview');
+  const menu = $('#import-template-menu');
+  if (!triggerPreview || !menu) return;
+  const activeStyle = normalizeKaraokeStyle(settings.karaoke);
+  const activeTpl = getKaraokeTemplate(activeStyle.templateId);
+
+  triggerPreview.replaceChildren();
+  const triggerSample = buildTemplateSampleElement(activeTpl, { fontOverride: activeStyle.fontFamily });
+  const triggerName = document.createElement('span');
+  triggerName.className = 'visual-dropdown-name';
+  triggerName.textContent = activeTpl.name;
+  triggerPreview.append(triggerSample, triggerName);
+
+  menu.replaceChildren();
+  for (const tpl of KARAOKE_TEMPLATES) {
+    const opt = document.createElement('button');
+    opt.type = 'button';
+    opt.className = 'visual-template-option';
+    opt.setAttribute('role', 'option');
+    opt.setAttribute('aria-selected', String(tpl.id === activeTpl.id));
+    const sample = buildTemplateSampleElement(tpl);
+    const meta = document.createElement('span');
+    meta.className = 'visual-template-option-meta';
+    const nameEl = document.createElement('strong');
+    nameEl.textContent = tpl.name;
+    const animEl = document.createElement('small');
+    animEl.textContent = animationLabel(tpl.animation);
+    meta.append(nameEl, animEl);
+    opt.append(sample, meta);
+    opt.addEventListener('click', () => {
+      const next = styleFromTemplate(tpl.id, {
+        ...(importCustomFont ? { fontFamily: importCustomFont } : {}),
+        backgroundColor: settings.karaoke?.backgroundColor ?? DEFAULT_KARAOKE_STYLE.backgroundColor,
+        fps: settings.karaoke?.fps ?? 30,
+        includeAudio: Boolean(settings.karaoke?.includeAudio)
+      });
+      settings.karaoke = { enabled: Boolean(settings.karaoke?.enabled), ...next };
+      karaokeStudio?.setStyle(next);
+      syncImportKaraokeControls();
+      void window.caps.saveSettings?.(settings).catch(() => {});
+      closeImportPopovers();
+    });
+    menu.append(opt);
+  }
+}
+
+function closeImportPopovers() {
+  const tplMenu = $('#import-template-menu');
+  const tplTrigger = $('#import-template-trigger');
+  const bgPopover = $('#import-bg-popover');
+  const bgTrigger = $('#import-bg-trigger');
+  if (tplMenu) tplMenu.hidden = true;
+  if (tplTrigger) tplTrigger.setAttribute('aria-expanded', 'false');
+  if (bgPopover) bgPopover.hidden = true;
+  if (bgTrigger) bgTrigger.setAttribute('aria-expanded', 'false');
+}
+
+function initImportKaraokeControls() {
+  if (importKaraokeInitialized) return;
+  importKaraokeInitialized = true;
+
+  const tplTrigger = $('#import-template-trigger');
+  const tplMenu = $('#import-template-menu');
+  const bgTrigger = $('#import-bg-trigger');
+  const bgPopover = $('#import-bg-popover');
+  const bgWheelHost = $('#import-bg-wheel');
+  const fontSelect = $('#import-karaoke-font');
+  const fontSearch = $('#import-karaoke-font-search');
+
+  tplTrigger?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const opening = tplMenu.hidden;
+    closeImportPopovers();
+    if (opening) {
+      renderImportTemplateDropdown();
+      tplMenu.hidden = false;
+      tplTrigger.setAttribute('aria-expanded', 'true');
+    }
+  });
+
+  bgTrigger?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const opening = bgPopover.hidden;
+    closeImportPopovers();
+    if (opening) {
+      bgPopover.hidden = false;
+      bgTrigger.setAttribute('aria-expanded', 'true');
+    }
+  });
+
+  bgPopover?.addEventListener('click', (event) => event.stopPropagation());
+  tplMenu?.addEventListener('click', (event) => event.stopPropagation());
+
+  document.addEventListener('click', closeImportPopovers);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') closeImportPopovers();
+  });
+
+  importBgWheel = mountColorWheel(bgWheelHost, {
+    value: settings.karaoke?.backgroundColor ?? DEFAULT_KARAOKE_STYLE.backgroundColor,
+    size: 132,
+    onChange: (hex) => {
+      const next = normalizeKaraokeStyle({ ...(settings.karaoke ?? DEFAULT_KARAOKE_STYLE), backgroundColor: hex });
+      settings.karaoke = { enabled: Boolean(settings.karaoke?.enabled), ...next };
+      karaokeStudio?.setStyle(next);
+      syncImportKaraokeControls();
+    }
+  });
+
+  if (!importAvailableFonts.length) importAvailableFonts = [...KARAOKE_FONTS];
+  renderImportFontOptions();
+  if (window.caps.listSystemFonts) {
+    void window.caps.listSystemFonts().then((fonts) => {
+      if (Array.isArray(fonts) && fonts.length) {
+        const merged = new Map();
+        for (const font of [...KARAOKE_FONTS, ...fonts]) merged.set(font.toLowerCase(), font);
+        importAvailableFonts = [...merged.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+        renderImportFontOptions(fontSearch?.value ?? '');
+      }
+    }).catch(() => {});
+  }
+
+  fontSearch?.addEventListener('input', () => renderImportFontOptions(fontSearch.value));
+  fontSelect?.addEventListener('change', () => {
+    importCustomFont = fontSelect.value;
+    const next = normalizeKaraokeStyle({ ...(settings.karaoke ?? DEFAULT_KARAOKE_STYLE), fontFamily: fontSelect.value });
+    settings.karaoke = { enabled: Boolean(settings.karaoke?.enabled), ...next };
+    karaokeStudio?.setStyle(next);
+    renderImportTemplateDropdown();
+    void window.caps.saveSettings?.(settings).catch(() => {});
+  });
+
+  for (const btn of document.querySelectorAll('[data-export-format]')) {
+    btn.addEventListener('click', () => {
+      const enabled = btn.dataset.exportFormat === 'karaoke';
+      settings.karaoke = { ...normalizeKaraokeStyle(settings.karaoke), enabled };
+      syncImportKaraokeControls();
+      applyOrientation();
+    });
+  }
+
+  const changeSuffixBtn = $('#summary-change-suffix');
+  const suffixEditor = $('#summary-suffix-editor');
+  const suffixInput = $('#summary-suffix-input');
+  const suffixSave = $('#summary-suffix-save');
+  const suffixReset = $('#summary-suffix-reset');
+
+  const closeSuffixEditor = () => {
+    if (suffixEditor) suffixEditor.hidden = true;
+    if (changeSuffixBtn) changeSuffixBtn.textContent = 'Change';
+  };
+
+  const commitSuffix = (nextRaw) => {
+    settings.outputSuffix = sanitizeOutputSuffix(nextRaw);
+    applyOrientation();
+    if (selectedFiles.length) {
+      selectedFiles = selectedFiles.map((file) => ({
+        ...file,
+        outputPath: captionOutputPath(file.path, settings.orientation, settings.outputSuffix)
+      }));
+      renderFileSelection();
+    }
+    void window.caps.saveSettings?.(settings).catch(() => {});
+    closeSuffixEditor();
+  };
+
+  changeSuffixBtn?.addEventListener('click', () => {
+    if (!suffixEditor) return;
+    const opening = suffixEditor.hidden;
+    suffixEditor.hidden = !opening;
+    changeSuffixBtn.textContent = opening ? 'Close' : 'Change';
+    if (opening && suffixInput) {
+      suffixInput.value = settings.outputSuffix ?? '';
+      suffixInput.focus();
+      suffixInput.select();
+    }
+  });
+
+  suffixSave?.addEventListener('click', () => commitSuffix(suffixInput?.value ?? ''));
+  suffixReset?.addEventListener('click', () => commitSuffix(''));
+  suffixInput?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); commitSuffix(suffixInput.value); }
+    else if (event.key === 'Escape') { event.preventDefault(); closeSuffixEditor(); }
+  });
+}
+
+function syncImportKaraokeControls() {
+  const enabled = Boolean(settings.karaoke?.enabled);
+  const activeStyle = normalizeKaraokeStyle(settings.karaoke);
+  const srtBtn = $('#import-format-srt');
+  const karaokeBtn = $('#import-format-karaoke');
+  const optionsBox = $('#import-karaoke-options');
+  const bgSwatch = $('#import-bg-swatch');
+  const bgLabel = $('#import-bg-label');
+  if (srtBtn) srtBtn.setAttribute('aria-pressed', String(!enabled));
+  if (karaokeBtn) karaokeBtn.setAttribute('aria-pressed', String(enabled));
+  if (optionsBox) optionsBox.hidden = !enabled;
+
+  renderImportTemplateDropdown();
+  renderImportFontOptions($('#import-karaoke-font-search')?.value ?? '');
+
+  if (bgSwatch) bgSwatch.style.backgroundColor = activeStyle.backgroundColor;
+  if (bgLabel) {
+    const match = KARAOKE_BACKGROUNDS.find((bg) => bg.color.toUpperCase() === activeStyle.backgroundColor.toUpperCase());
+    bgLabel.textContent = match ? `${match.label} (${activeStyle.backgroundColor})` : `Custom (${activeStyle.backgroundColor})`;
+  }
+  importBgWheel?.setValue(activeStyle.backgroundColor);
 }
 
 function groupingSettings(config = settings) { return { timing: config.timing, orientation: config.orientation, fontSize: DEFAULT_FONT_SIZE, fontFamily: DEFAULT_CAPTION_FONT }; }
 
 function jobRequest(file, overwrite = false, config = settings) {
+  const customSuffix = sanitizeOutputSuffix(config.outputSuffix ?? '');
+  const karaoke = config.karaoke?.enabled
+    ? { enabled: true, ...normalizeKaraokeStyle(config.karaoke), outputPath: karaokeOutputPath(file.path, config.orientation, customSuffix) }
+    : undefined;
   return {
-    inputPath: file.path, outputPath: captionOutputPath(file.path, config.orientation), overwrite, mode: file.mode, language: fixedRuntimeSettings.language,
+    inputPath: file.path, outputPath: captionOutputPath(file.path, config.orientation, customSuffix), overwrite, mode: file.mode, language: fixedRuntimeSettings.language,
     model: config.model || undefined, whisperxPath: undefined,
-    device: config.device, deviceIndex: config.deviceIndex, computeType: fixedRuntimeSettings.computeType, grouping: groupingSettings(config)
+    device: config.device, deviceIndex: config.deviceIndex, computeType: fixedRuntimeSettings.computeType, grouping: groupingSettings(config),
+    ...(karaoke ? { karaoke } : {})
   };
 }
 
@@ -662,7 +967,12 @@ function selectCompletedResult(index) {
   const result = batchResults[index];
   if (!result || (lastResult === result && $('#batch-results').querySelector('button[aria-pressed="true"]')?.dataset.index === String(index))) return;
   lastResult = result;
+  const carriedStyle = normalizeKaraokeStyle(activeJobSettings?.karaoke ?? settings.karaoke);
+  const videoCaptionEl = $('#video-caption');
+  if (videoCaptionEl) videoCaptionEl.style.fontFamily = `"${carriedStyle.fontFamily}", sans-serif`;
+  karaokeStudio?.setStyle(carriedStyle);
   captionEditor.open(result);
+  void karaokeStudio?.open(result);
   const folder = lastResult.outputPath.replace(/[\\/][^\\/]+$/, '');
   $('#completed-path').textContent = folder.split(/[\\/]/).at(-1) || folder;
   $('#completed-path').title = folder;
@@ -768,6 +1078,7 @@ async function renderPreview(result, query, offset) {
 
 async function resetReady() {
   if (!await captionEditor.reset()) return;
+  karaokeStudio?.resetTab();
   clearTimeout(previewSearchTimer); ++previewToken;
   $('.preview').setAttribute('aria-busy', 'false');
   selectedFiles = []; selectedIndex = 0; batchResults = []; lastResult = undefined; currentBatchIndex = -1;
@@ -786,8 +1097,8 @@ function openSettings(open) {
   $('main').inert = open;
   if (open) {
     $('#settings-status').textContent = batchRunning ? 'Model and device changes apply to the next run.' : ''; applySettingsToForm(); refreshDiagnostics(); $('.settings-scroll').scrollTop = 0; $('#settings-close').focus();
-    animateNavigation($('#settings-panel'), [{ opacity: 0, transform: 'translateX(24px)' }, { opacity: 1, transform: 'translateX(0)' }], 260);
-    animateNavigation($('#settings-scrim'), [{ opacity: 0 }, { opacity: 1 }], 180);
+    animateNavigation($('#settings-panel'), [{ opacity: 0, transform: 'translateY(8px) scale(0.985)' }, { opacity: 1, transform: 'translateY(0) scale(1)' }], 160);
+    animateNavigation($('#settings-scrim'), [{ opacity: 0 }, { opacity: 1 }], 140);
   }
   else {
     navigationAnimations.get($('#settings-panel'))?.cancel();
@@ -920,7 +1231,7 @@ async function refreshDiagnostics(force = false) {
   } catch (error) { $('#diag-runtime').textContent = error.message; }
 }
 
-function updateEngineLabel() { $('#brand-engine').textContent = 'WhisperX'; }
+function updateEngineLabel() { updateStudioChrome(); }
 
 function compatibility(id) {
   return getModelStatus(id, { ...environmentDiagnostics, downloads: downloadSnapshot }, {
@@ -1017,6 +1328,27 @@ $('#drop-zone').addEventListener('drop', async (event) => {
   const paths = [...event.dataTransfer.files].map((file) => window.caps.pathForFile(file)).filter(Boolean);
   if (paths.length) await addPaths(paths);
 });
+async function openSrtForEditing() {
+  const srtPaths = selectedFiles
+    .filter((file) => /\.srt$/i.test(file.path ?? file.name ?? ''))
+    .map((file) => file.path);
+  if (!srtPaths.length) return;
+  try {
+    activeJobSettings = structuredClone(settings);
+    const { results } = await window.caps.openSrt(srtPaths);
+    if (!results?.length) return;
+    const carriedResults = results.map((item) => ({
+      ...item,
+      layout: item.layout ?? captionLayout(settings.orientation)
+    }));
+    showCompleted(carriedResults);
+    $('#completed-title').textContent = 'Edit your captions';
+  } catch (error) {
+    $('#ready-status').textContent = error.message || 'Could not open SRT file for editing.';
+  }
+}
+
+$('#edit-captions').addEventListener('click', () => { void openSrtForEditing(); });
 $('#start-job').addEventListener('click', () => runJob());
 for (const input of document.querySelectorAll('input[name="orientation"]')) {
   input.addEventListener('change', () => {
@@ -1058,6 +1390,13 @@ $('#preview-search').addEventListener('input', (event) => {
   previewSearchTimer = setTimeout(() => { previewOffset = 0; renderPreview(lastResult, event.target.value, 0); }, 150);
 });
 $('#open-model-settings').addEventListener('click', () => { openSettings(true); settingsNavigation.open('model', $('#open-model-settings')); });
+$('#runtime-pill').addEventListener('click', () => {
+  const needsModel = !settings.model || settings.model === NO_MODEL || !modelInstalled(settings.model, environmentDiagnostics, downloadSnapshot);
+  openSettings(true);
+  settingsNavigation.open(needsModel ? 'model' : 'general', $('#runtime-pill'));
+});
+$('#summary-change-model').addEventListener('click', () => { openSettings(true); settingsNavigation.open('model', $('#summary-change-model')); });
+$('#summary-change-device').addEventListener('click', () => { openSettings(true); settingsNavigation.open('general', $('#summary-change-device')); });
 for (const id of ['#timing-min', '#timing-bridge']) $(id).addEventListener('input', updateSaveButton);
 $('#settings-toggle').addEventListener('click', () => openSettings($('#settings-panel').hidden));
 $('#settings-close').addEventListener('click', () => openSettings(false));
@@ -1146,6 +1485,10 @@ async function initializeRenderer() {
   if (!isSupportedModel(settings.model) && settings.model !== NO_MODEL) settings.model = defaults.model;
   savedSettings = structuredClone(settings);
   settings.mode = 'social-media';
+  settings.karaoke = { enabled: Boolean(settings.karaoke?.enabled), ...normalizeKaraokeStyle(settings.karaoke) };
+  initImportKaraokeControls();
+  syncImportKaraokeControls();
+  karaokeStudio?.setStyle(settings.karaoke);
   updateEngineLabel();
   applyOrientation();
   applySettingsToForm();

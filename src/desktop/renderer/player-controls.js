@@ -51,6 +51,51 @@ export function mountPlayerControls(root) {
   });
   const buttons = Object.fromEntries([...root.querySelectorAll('[data-player]')].map(button => [button.dataset.player, button]));
   let editing = false, errorTimer;
+  let virtualDuration = 0, virtualTime = 0, virtualPaused = true, virtualRate = 1, virtualRaf = 0, virtualLastTs = 0;
+
+  function emitVirtual() {
+    video.dataset.virtualTime = String(virtualTime);
+    video.dataset.virtualDuration = String(virtualDuration);
+    video.dataset.virtualPaused = String(virtualPaused);
+    video.dispatchEvent(new CustomEvent('caps-virtual-time', {
+      detail: { currentTime: virtualTime, duration: virtualDuration, paused: virtualPaused }
+    }));
+  }
+
+  function stopVirtualLoop() {
+    if (virtualRaf) {
+      cancelAnimationFrame(virtualRaf);
+      virtualRaf = 0;
+    }
+  }
+
+  function virtualStep(ts) {
+    if (virtualPaused || virtualDuration <= 0 || isMediaReady()) {
+      virtualRaf = 0;
+      return;
+    }
+    const dt = virtualLastTs ? Math.min(0.1, Math.max(0, (ts - virtualLastTs) / 1000)) : 0;
+    virtualLastTs = ts;
+    virtualTime += dt * virtualRate;
+    if (virtualTime >= virtualDuration) {
+      virtualTime = virtualDuration;
+      virtualPaused = true;
+      stopVirtualLoop();
+      emitVirtual();
+      update();
+      return;
+    }
+    emitVirtual();
+    update();
+    virtualRaf = requestAnimationFrame(virtualStep);
+  }
+
+  function startVirtualLoop() {
+    if (virtualRaf || virtualPaused || virtualDuration <= 0) return;
+    virtualLastTs = performance.now();
+    virtualRaf = requestAnimationFrame(virtualStep);
+  }
+
   function icon(button, name) {
     let svg = button.querySelector('svg');
     if (!svg) {
@@ -60,40 +105,83 @@ export function mountPlayerControls(root) {
     }
     svg.firstElementChild.setAttribute('d', paths[name]);
   }
-  const ready = () => Number.isFinite(video.duration) && video.duration > 0 && !video.error;
-  const clamp = seconds => Math.max(0, Math.min(video.duration, seconds));
+  const isMediaReady = () => Number.isFinite(video.duration) && video.duration > 0 && !video.error;
+  const isVirtual = () => !isMediaReady() && virtualDuration > 0;
+  const ready = () => isMediaReady() || isVirtual();
+  const totalDuration = () => (isMediaReady() ? video.duration : virtualDuration);
+  const currentTime = () => (isMediaReady() ? video.currentTime : virtualTime);
+  const isPaused = () => (isMediaReady() ? video.paused : virtualPaused);
+  const currentRate = () => (isMediaReady() ? video.playbackRate : virtualRate);
+  const clamp = seconds => Math.max(0, Math.min(totalDuration(), seconds));
+
   function update() {
     const available = ready();
-    for (const element of root.querySelectorAll('button, input, select')) if (element.id !== 'player-shortcuts-button') element.disabled = !available;
+    const virtual = isVirtual();
+    const dur = totalDuration();
+    const pos = currentTime();
+    const paused = isPaused();
+    const rate = currentRate();
+    for (const element of root.querySelectorAll('button, input, select')) {
+      if (element.id === 'player-shortcuts-button' || element.classList?.contains('review-orient-btn')) continue;
+      if (virtual && (element === volume || element === buttons.mute)) {
+        element.disabled = true;
+        continue;
+      }
+      element.disabled = !available;
+    }
     buttons.fullscreen.disabled = !available || typeof root.requestFullscreen !== 'function';
-    seek.max = available ? String(video.duration) : '0';
-    seek.value = String(available ? clamp(video.currentTime) : 0);
-    seek.setAttribute('aria-valuetext', `${formatPlayerTime(video.currentTime)} of ${formatPlayerTime(video.duration)}`);
-    if (!editing) current.value = formatReviewTime(video.currentTime);
-    $('#player-duration').textContent = formatReviewTime(video.duration);
+    seek.max = available ? String(dur) : '0';
+    seek.value = String(available ? clamp(pos) : 0);
+    seek.setAttribute('aria-valuetext', `${formatPlayerTime(pos)} of ${formatPlayerTime(dur)}`);
+    if (!editing) current.value = formatReviewTime(pos);
+    $('#player-duration').textContent = formatReviewTime(dur);
     volume.value = String(video.muted ? 0 : video.volume);
-    speed.dataset.tooltip = 'Playback speed: ' + video.playbackRate + '×';
-    speed.setAttribute('aria-label', 'Playback speed: ' + video.playbackRate + '×');
-    root.style.setProperty('--seek-fill', `${available ? video.currentTime / video.duration * 100 : 0}%`);
-    for (const option of menu.querySelectorAll('[data-speed]')) option.setAttribute('aria-checked', String(Number(option.dataset.speed) === video.playbackRate));
-    buttons.play.setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
+    speed.dataset.tooltip = 'Playback speed: ' + rate + '×';
+    speed.setAttribute('aria-label', 'Playback speed: ' + rate + '×');
+    root.style.setProperty('--seek-fill', `${available && dur > 0 ? pos / dur * 100 : 0}%`);
+    for (const option of menu.querySelectorAll('[data-speed]')) option.setAttribute('aria-checked', String(Number(option.dataset.speed) === rate));
+    buttons.play.setAttribute('aria-label', paused ? 'Play' : 'Pause');
     buttons.mute.setAttribute('aria-label', 'Volume');
     buttons.mute.setAttribute('aria-pressed', String(video.muted || video.volume === 0));
     const fullscreen = document.fullscreenElement === root;
     buttons.fullscreen.setAttribute('aria-label', fullscreen ? 'Exit full screen' : 'Full screen');
-    icon(buttons.play, video.paused ? 'play' : 'pause');
+    icon(buttons.play, paused ? 'play' : 'pause');
     icon(buttons.mute, video.muted || video.volume === 0 ? 'muted' : 'volume');
     icon(buttons.fullscreen, fullscreen ? 'exit' : 'fullscreen');
-    buttons.play.dataset.tooltip = (video.paused ? 'Play' : 'Pause') + ' (Space)';
+    buttons.play.dataset.tooltip = (paused ? 'Play' : 'Pause') + ' (Space)';
     buttons.back.dataset.tooltip = 'Back 5 seconds (←)'; buttons.forward.dataset.tooltip = 'Forward 5 seconds (→)';
     buttons.mute.dataset.tooltip = 'Volume (M to mute)'; buttons.fullscreen.dataset.tooltip = 'Full screen (F)';
     for (const [name, label, key] of [['play', 'Space', 'Space'], ['back', '←', 'ArrowLeft'], ['forward', '→', 'ArrowRight'], ['mute', 'M', 'm'], ['fullscreen', 'F', 'f']]) {
       buttons[name].dataset.shortcut = label; buttons[name].setAttribute('aria-keyshortcuts', key);
     }
   }
-  const move = seconds => { if (ready()) { video.currentTime = clamp(seconds); update(); } };
+  const move = seconds => {
+    if (!ready()) return;
+    const target = clamp(seconds);
+    if (isMediaReady()) {
+      video.currentTime = target;
+    } else {
+      virtualTime = target;
+      emitVirtual();
+    }
+    update();
+  };
   async function toggle() {
     if (!ready()) return;
+    if (isVirtual()) {
+      if (virtualPaused) {
+        if (virtualTime >= virtualDuration - 0.02) virtualTime = 0;
+        virtualPaused = false;
+        emitVirtual();
+        startVirtualLoop();
+      } else {
+        virtualPaused = true;
+        stopVirtualLoop();
+        emitVirtual();
+      }
+      update();
+      return;
+    }
     try { if (video.paused) await video.play(); else video.pause(); }
     catch { feedback.textContent = 'Playback unavailable. Caption editing is still available.'; }
     update();
@@ -109,17 +197,17 @@ export function mountPlayerControls(root) {
   for (const button of [buttons.back, buttons.forward]) { const label = document.createElementNS('http://www.w3.org/2000/svg', 'text'); label.setAttribute('x', '12'); label.setAttribute('y', '17'); label.setAttribute('text-anchor', 'middle'); label.setAttribute('stroke', 'none'); label.setAttribute('fill', 'currentColor'); label.textContent = '5'; button.querySelector('svg').append(label); }
   buttons.play.addEventListener('click', toggle);
   video.addEventListener('click', () => { root.focus({ preventScroll: true }); void toggle(); });
-  buttons.back.addEventListener('click', () => move(video.currentTime - 5));
-  buttons.forward.addEventListener('click', () => move(video.currentTime + 5));
+  buttons.back.addEventListener('click', () => move(currentTime() - 5));
+  buttons.forward.addEventListener('click', () => move(currentTime() + 5));
   buttons.fullscreen.addEventListener('click', fullscreen);
-  const mute = () => { if (video.volume === 0) { video.volume = 1; video.muted = false; } else video.muted = !video.muted; update(); };
+  const mute = () => { if (isVirtual()) return; if (video.volume === 0) { video.volume = 1; video.muted = false; } else video.muted = !video.muted; update(); };
   buttons.mute.addEventListener('click', mute);
   seek.addEventListener('input', () => move(Number(seek.value)));
   seek.addEventListener('pointermove', event => {
     if (!ready()) return;
     const rect = seek.getBoundingClientRect();
     const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width)));
-    preview.textContent = formatReviewTime(fraction * video.duration);
+    preview.textContent = formatReviewTime(fraction * totalDuration());
     preview.hidden = false;
     const half = preview.getBoundingClientRect().width / 2;
     preview.style.left = `${Math.max(half, Math.min(rect.width - half, fraction * rect.width))}px`;
@@ -128,7 +216,12 @@ export function mountPlayerControls(root) {
   volume.addEventListener('input', () => { video.volume = Number(volume.value); video.muted = video.volume === 0; update(); });
   const closeSpeed = () => { menu.hidden = true; speed.setAttribute('aria-expanded', 'false'); };
   speed.addEventListener('click', () => { menu.hidden = !menu.hidden; speed.setAttribute('aria-expanded', String(!menu.hidden)); if (!menu.hidden) menu.querySelector('[aria-checked="true"]').focus(); });
-  for (const option of menu.querySelectorAll('[data-speed]')) option.addEventListener('click', () => { video.playbackRate = Number(option.dataset.speed); closeSpeed(); speed.focus(); update(); });
+  for (const option of menu.querySelectorAll('[data-speed]')) option.addEventListener('click', () => {
+    const nextRate = Number(option.dataset.speed);
+    if (isVirtual()) virtualRate = nextRate;
+    else video.playbackRate = nextRate;
+    closeSpeed(); speed.focus(); update();
+  });
   menu.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeSpeed(); speed.focus(); }
     if (['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); const options = [...menu.querySelectorAll('button')], n = options.indexOf(document.activeElement); options[(n + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length].focus(); }
@@ -150,7 +243,7 @@ export function mountPlayerControls(root) {
         current.setAttribute('aria-invalid', 'true');
         feedback.textContent = 'Invalid time. Use seconds, MM:SS or HH:MM:SS,mmm.';
         clearTimeout(errorTimer); errorTimer = setTimeout(() => current.removeAttribute('aria-invalid'), 2200);
-      } else { current.removeAttribute('aria-invalid'); move(seconds); feedback.textContent = `Seeked to ${formatPlayerTime(video.currentTime, true)}`; }
+      } else { current.removeAttribute('aria-invalid'); move(seconds); feedback.textContent = `Seeked to ${formatPlayerTime(currentTime(), true)}`; }
     }
     editing = false; current.blur(); update(); root.focus({ preventScroll: true });
   });
@@ -167,15 +260,45 @@ export function mountPlayerControls(root) {
     if (![' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'm', 'f', 'home', 'end'].includes(key)) return;
     event.preventDefault();
     if (key === ' ') { if (!event.repeat) void toggle(); }
-    else if (key === 'arrowleft' || key === 'arrowright') move(video.currentTime + (key === 'arrowleft' ? -5 : 5));
+    else if (key === 'arrowleft' || key === 'arrowright') move(currentTime() + (key === 'arrowleft' ? -5 : 5));
     else if (key === 'm') mute();
     else if (key === 'f') void fullscreen();
-    else if (key === 'home' || key === 'end') move(key === 'home' ? 0 : video.duration);
+    else if (key === 'home' || key === 'end') move(key === 'home' ? 0 : totalDuration());
     else { video.volume = Math.max(0, Math.min(1, video.volume + (key === 'arrowup' ? .05 : -.05))); video.muted = false; update(); }
+  });
+  video.addEventListener('caps-virtual-seek', (event) => {
+    const seconds = Number(event.detail?.seconds);
+    if (Number.isFinite(seconds) && isVirtual()) move(seconds);
+  });
+  const stage = root.querySelector('.video-stage');
+  stage?.addEventListener('click', (event) => {
+    if (event.target === video) return;
+    if (isVirtual()) { root.focus({ preventScroll: true }); void toggle(); }
   });
   for (const event of ['loadedmetadata', 'durationchange', 'timeupdate', 'play', 'pause', 'ended', 'volumechange', 'ratechange', 'emptied', 'error'])
     video.addEventListener(event, update);
   document.addEventListener('fullscreenchange', update);
   update();
-  return { update, seek: move };
+  return {
+    update,
+    seek: move,
+    setVirtualTimeline({ duration, currentTime: initial = 0 } = {}) {
+      stopVirtualLoop();
+      virtualPaused = true;
+      virtualDuration = Number.isFinite(duration) && duration > 0 ? duration : 0;
+      virtualTime = Math.max(0, Math.min(virtualDuration, Number.isFinite(initial) ? initial : 0));
+      emitVirtual();
+      update();
+    },
+    clearVirtualTimeline() {
+      stopVirtualLoop();
+      virtualPaused = true;
+      virtualDuration = 0;
+      virtualTime = 0;
+      delete video.dataset.virtualTime;
+      delete video.dataset.virtualDuration;
+      delete video.dataset.virtualPaused;
+      update();
+    }
+  };
 }

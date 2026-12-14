@@ -97,14 +97,15 @@ test('caption publication cannot race into silently replacing an output', async 
 test('renderer contains the complete workflow, accessible controls, and chunked preview', async () => {
   const html = await import('node:fs/promises').then(({ readFile }) => readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'index.html'), 'utf8'));
   const script = await import('node:fs/promises').then(({ readFile }) => readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'app.js'), 'utf8'));
-  const styles = await import('node:fs/promises').then(({ readFile }) => readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'styles.css'), 'utf8'));
+  const styles = await import('node:fs/promises').then(({ readFile }) => readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'base.css'), 'utf8'));
+  const readyStyles = await import('node:fs/promises').then(({ readFile }) => readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'ready.css'), 'utf8'));
   for (const id of ['drop-zone', 'processing-view', 'completed-view', 'failed-view', 'settings-panel', 'preview-body']) assert.match(html, new RegExp(`id="${id}"`));
   for (const className of ['workflow-grid', 'input-stage', 'completion-heading', 'review-status']) assert.match(html, new RegExp(`class="[^"]*${className}`));
   assert.match(html, /aria-live="polite"/);
-  assert.match(styles, /body\s*\{[^}]*height:\s*100dvh/);
-  assert.match(styles, /main\s*\{[^}]*flex:\s*1;[^}]*min-height:\s*0/);
-  assert.match(styles, /#ready-view\s*\{[^}]*grid-template-areas:/s);
-  assert.match(styles, /@media \(max-height: 560px\)/);
+  assert.match(styles, /height:\s*100%/);
+  assert.match(styles, /main\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0/s);
+  assert.match(readyStyles, /\.workflow-grid\s*\{[^}]*grid-template-columns:/s);
+  assert.match(styles, /prefers-reduced-motion: reduce/);
   assert.match(script, /dataTransfer\.files/);
   assert.match(script, /window\.caps\.getPreview/);
   assert.match(script, /PREVIEW_PAGE_SIZE = 200/);

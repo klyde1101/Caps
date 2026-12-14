@@ -26,14 +26,17 @@ test('Generate follows the selected model, runtime, free memory and processing p
   options.settings.device = 'cuda'; options.diagnostics.runtimes.cuda.available = false;
   assert.equal(generationAvailability(options).reason, 'CUDA runtime unavailable');
 });
-test('deletion events override stale installed diagnostics and SRT-only conversion remains available', () => {
+test('deletion events override stale installed diagnostics and SRT-only files enable direct editing instead of generation', () => {
   const options = fixture(); options.downloads = { models: { 'large-v3-turbo': { state: 'idle' } } };
   assert.equal(modelInstalled('large-v3-turbo', options.diagnostics, options.downloads), false);
   assert.equal(generationAvailability(options).enabled, false);
   options.downloads.models['large-v3-turbo'].state = 'installed';
   assert.equal(generationAvailability(options).enabled, true);
+  assert.equal(generationAvailability(options).canEditSrt, false);
   options.downloads.models['large-v3-turbo'].state = 'idle'; options.files = [{ path: 'C:/captions.srt' }];
-  assert.equal(generationAvailability(options).enabled, true);
+  const srtState = generationAvailability(options);
+  assert.equal(srtState.enabled, false);
+  assert.equal(srtState.canEditSrt, true);
   options.running = true; assert.equal(generationAvailability(options).enabled, false);
   options.running = false; options.files = []; assert.equal(generationAvailability(options).enabled, false);
 });

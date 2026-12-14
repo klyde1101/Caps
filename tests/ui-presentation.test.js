@@ -8,7 +8,7 @@ import { modelInstalled } from '../src/desktop/renderer/generation-availability.
 
 const root = new URL('../src/desktop/renderer/', import.meta.url);
 const [source, html, css, tokens] = await Promise.all(
-  ['app.js', 'index.html', 'workspace.css', 'tokens.css'].map((file) => readFile(new URL(file, root), 'utf8'))
+  ['app.js', 'index.html', 'ready.css', 'tokens.css'].map((file) => readFile(new URL(file, root), 'utf8'))
 );
 function functionSource(name) {
   const start = source.search(new RegExp(`(?:async )?function ${name}\\(`));

@@ -53,6 +53,7 @@ coverage/
 tests/ui-responsive-results/
 
 # Local agent configuration and Python bytecode
+.agents/
 .codex/
 __pycache__/
 *.py[cod]

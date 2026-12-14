@@ -44,8 +44,15 @@ async function harness() {
           if (failSave) throw new Error('Disk is read-only');
           saved = request;
           const cues = timelines.get(request.previewToken);
-          for (const { index, ...fields } of request.changes) Object.assign(cues[index - 1], fields);
-          return { original: exportSrt(cues) };
+          const deleted = new Set();
+          for (const { index, deleted: isDeleted, ...fields } of request.changes) {
+            if (isDeleted) deleted.add(index - 1);
+            else Object.assign(cues[index - 1], fields);
+          }
+          if (deleted.size) {
+            timelines.set(request.previewToken, cues.filter((_, idx) => !deleted.has(idx)).map((cue, idx) => ({ ...cue, index: idx + 1 })));
+          }
+          return { original: exportSrt(timelines.get(request.previewToken)) };
         } } }
   });
   vm.runInContext(source + '\nglobalThis.editor = createCaptionEditor(() => refreshed());', Object.assign(context, { refreshed: () => { refreshed++; } }));
@@ -55,7 +62,7 @@ async function harness() {
     const tr = new Element(); tr.children = Array.from({ length: 4 }, () => new Element());
     tr.children[1].textContent = '00:00:00,000';
     context.editor.decorate(tr, cue, result(token));
-    return { input: tr.lastElementChild.children[0], seek: tr.children[1].children[0], endSeek: tr.children[2].children[0],
+    return { input: tr.lastElementChild.children[0], deleteButton: tr.lastElementChild.children[1], seek: tr.children[1].children[0], endSeek: tr.children[2].children[0],
       startTime: tr.children[1].children[1], endTime: tr.children[2].children[1] };
   };
   await context.editor.open(result('first'));
@@ -155,4 +162,43 @@ test('Reload SRT refreshes external corrections without changing caption times',
   h.row('first').endSeek.events.click();
   assert.equal(h.elements.get('#caption-video').currentTime, .9);
   assert.equal(h.elements.get('#save-captions').disabled, true);
+});
+
+test('flexible timestamp formats normalize on blur and save exact milliseconds', async () => {
+  const h = await harness();
+  const { startTime, endTime } = h.row('first');
+  startTime.value = '0:00.25'; startTime.events.input();
+  startTime.events.blur();
+  assert.equal(startTime.value, '00:00:00.250');
+  endTime.value = '0:00.8'; endTime.events.input();
+  endTime.events.blur();
+  assert.equal(endTime.value, '00:00:00.800');
+  await h.elements.get('#save-captions').events.click();
+  assert.equal(h.saved.changes[0].start, 250);
+  assert.equal(h.saved.changes[0].end, 800);
+});
+
+test('caption lines can be deleted, undone before save, and saved with re-indexing while keeping at least one caption', async () => {
+  const h = await harness();
+  const first = h.row('first', 0);
+  const second = h.row('first', 1);
+  first.deleteButton.events.click({ stopPropagation() {} });
+  assert.equal(first.deleteButton.textContent, 'Undo');
+  assert.equal(h.elements.get('#save-captions').disabled, false);
+  // Attempting to delete the last remaining caption is blocked.
+  second.deleteButton.events.click({ stopPropagation() {} });
+  assert.equal(second.deleteButton.textContent, 'Delete');
+  assert.match(h.elements.get('#editor-status').textContent, /At least one caption must remain/);
+  // Undo restores the first caption cleanly.
+  first.deleteButton.events.click({ stopPropagation() {} });
+  assert.equal(first.deleteButton.textContent, 'Delete');
+  assert.equal(h.elements.get('#save-captions').disabled, true);
+  // Delete and save removes the cue and re-indexes remaining captions.
+  first.deleteButton.events.click({ stopPropagation() {} });
+  await h.elements.get('#save-captions').events.click();
+  assert.equal(h.saved.changes.length, 1);
+  assert.equal(h.saved.changes[0].index, 1);
+  assert.equal(h.saved.changes[0].deleted, true);
+  assert.equal(h.timelines.get('first').length, 1);
+  assert.equal(h.timelines.get('first')[0].text, 'Next caption');
 });

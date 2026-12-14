@@ -170,8 +170,8 @@ test('launch splash is compact, frameless, and sandboxed', () => {
 test('renderer declares a restrictive CSP and uses only the preload API', async () => {
   const html = await readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'index.html'), 'utf8');
   const renderer = await readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'app.js'), 'utf8');
-  const styles = await readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'styles.css'), 'utf8');
-  const workspace = await readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'workspace.css'), 'utf8');
+  const styles = await readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'base.css'), 'utf8');
+  const workspace = await readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'ready.css'), 'utf8');
   const tokens = await readFile(join(projectRoot, 'src', 'desktop', 'renderer', 'tokens.css'), 'utf8');
   const preload = await readFile(join(projectRoot, 'src', 'desktop', 'preload.cjs'), 'utf8');
   assert.match(html, /default-src 'self'/);
@@ -187,7 +187,7 @@ test('renderer declares a restrictive CSP and uses only the preload API', async 
   assert.doesNotMatch(html, /[⚙✓✕]/u);
   assert.match(renderer, /settingsReturnFocus/);
   assert.match(renderer, /setAttribute\('aria-busy'/);
-  assert.match(tokens, /--accent:\s*#9D8CFF/i);
+  assert.match(tokens, /--accent:\s*#7289DA/i);
   assert.doesNotMatch(styles, /#5eead4|#2dd4bf|45 212 191|#fdba74|#fda4af|253 164 175/i);
   assert.doesNotMatch(html, /Runs locally|class="local-note"/i);
   assert.doesNotMatch(html, /YOUR CAPTION WORKSPACE|Great stories\./);
@@ -205,7 +205,8 @@ test('renderer declares a restrictive CSP and uses only the preload API', async 
   assert.doesNotMatch(html, /brand-separator|openai-logo|nvidia-logo/);
   assert.doesNotMatch(html, /class="brand-product">Transcription<\/span>/);
   assert.doesNotMatch(html, /Caption workspace|class="mark"/);
-  assert.match(workspace, /\.brand-icon\s*\{[^}]*width:\s*32px[^}]*height:\s*32px/s);
+  assert.match(styles, /\.brand-icon\s*\{[^}]*width:\s*24px[^}]*height:\s*24px/s);
+  assert.match(workspace, /\.workflow-grid\s*\{/);
   assert.match(styles, /overflow-y:\s*auto/);
   assert.match(styles, /@media \(max-width: 760px\)/);
   assert.match(styles, /@media \(max-width: 480px\)/);

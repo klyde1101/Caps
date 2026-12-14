@@ -1,0 +1,115 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  KARAOKE_ANIMATION_IDS,
+  KARAOKE_BACKGROUNDS,
+  KARAOKE_TEMPLATES,
+  normalizeKaraokeStyle,
+  styleFromTemplate,
+  validateKaraokeStyle
+} from '../src/karaoke/templates.js';
+import { generateKaraokeAss, hexToAssColor, msToAssTime } from '../src/karaoke/ass-generator.js';
+import { parseFontList } from '../src/desktop/system-fonts.js';
+
+const SAMPLE_CUES = [
+  {
+    start: 0,
+    end: 1800,
+    text: 'Never gonna give you up',
+    words: [
+      { text: 'Never', start: 0, end: 350 },
+      { text: 'gonna', start: 360, end: 700 },
+      { text: 'give', start: 720, end: 1050 },
+      { text: 'you', start: 1080, end: 1380 },
+      { text: 'up', start: 1400, end: 1800 }
+    ]
+  }
+];
+
+test('templates cover all 5 karaoke animations and validate cleanly', () => {
+  assert.ok(KARAOKE_TEMPLATES.length >= 12);
+  assert.ok(KARAOKE_BACKGROUNDS.some((bg) => bg.color === '#00FF00'));
+  for (const animationId of KARAOKE_ANIMATION_IDS) {
+    assert.ok(KARAOKE_TEMPLATES.some((tpl) => tpl.animation === animationId), `Missing template for ${animationId}`);
+  }
+  for (const tpl of KARAOKE_TEMPLATES) {
+    const style = styleFromTemplate(tpl.id);
+    assert.equal(style.templateId, tpl.id);
+    assert.doesNotThrow(() => validateKaraokeStyle(style));
+  }
+  assert.throws(() => validateKaraokeStyle({ animation: 'invalid-anim' }));
+  assert.throws(() => validateKaraokeStyle({ backgroundColor: 'not-a-hex' }));
+  assert.throws(() => validateKaraokeStyle({ fps: 24 }));
+});
+
+test('hexToAssColor and msToAssTime format ASS values properly', () => {
+  assert.equal(hexToAssColor('#FF8800'), '&H000088FF');
+  assert.equal(hexToAssColor('#00FF00', 128), '&H8000FF00');
+  assert.equal(msToAssTime(0), '0:00:00.00');
+  assert.equal(msToAssTime(65430), '0:01:05.43');
+});
+
+test('generateKaraokeAss compiles valid ASS scripts for all 5 animation modes', () => {
+  for (const animation of KARAOKE_ANIMATION_IDS) {
+    const style = normalizeKaraokeStyle({ animation, uppercase: animation === 'pop-bounce' });
+    const ass = generateKaraokeAss(SAMPLE_CUES, style, { orientation: '9:16' });
+    assert.match(ass, /\[Script Info\]/);
+    assert.match(ass, /PlayResX: 1080/);
+    assert.match(ass, /PlayResY: 1920/);
+    assert.match(ass, /Dialogue:/);
+    if (animation === 'karaoke-fill') assert.match(ass, /\\kf\d+/);
+    if (animation === 'word-highlight') assert.match(ass, /\\1c&H[0-9A-F]{6}&/);
+    if (animation === 'pop-bounce') {
+      assert.match(ass, /\\fscx120\\fscy120/);
+      assert.match(ass, /NEVER/);
+    }
+    if (animation === 'word-reveal') assert.match(ass, /\\alpha&HFF&/);
+    if (animation === 'highlight-box') {
+      assert.match(ass, /Dialogue: 1,/);
+      assert.match(ass, /\\p1\}m /);
+      assert.match(ass, /Dialogue: 2,/);
+    }
+  }
+});
+
+test('Premiere-style text controls and PC-installed fonts compile into ASS and validate cleanly', () => {
+  const style = validateKaraokeStyle({
+    fontFamily: 'Bebas Neue',
+    fontSize: 88,
+    bold: true,
+    italic: true,
+    underline: true,
+    letterSpacing: 6,
+    align: 'left',
+    positionX: 25,
+    positionY: 80,
+    textBgEnabled: true,
+    textBgColor: '#112233',
+    textBgOpacity: 75,
+    textBgPadding: 24,
+    textBgRadius: 14,
+    shadowColor: '#220044',
+    shadowDepth: 5,
+    shadowOpacity: 80
+  });
+  assert.equal(style.fontFamily, 'Bebas Neue');
+  assert.throws(() => validateKaraokeStyle({ fontFamily: 'Bad,Font' }));
+
+  const ass = generateKaraokeAss(SAMPLE_CUES, style, { orientation: '9:16' });
+  assert.match(ass, /Style: Karaoke,Bebas Neue,88,.*,-1,-1,-1,0,100,100,6,0,1,/);
+  assert.match(ass, /Dialogue: 0,.*\\1c&H332211&\\1a&H40&\\p1\}m /);
+  assert.match(ass, /\\an4\\pos\(270,1536\)/);
+
+  const parsed = parseFontList('Bebas Neue\r\nArial\r\narial\r\nBad,Name\r\nMontserrat\r\n');
+  assert.deepEqual(parsed, ['Arial', 'Bebas Neue', 'Montserrat']);
+});
+
+test('validateKaraokeStyle rejects unknown keys and non-boolean flags', () => {
+  assert.throws(() => validateKaraokeStyle({ unknownStyleKey: true }), /Unknown karaoke style field/);
+  assert.throws(() => validateKaraokeStyle({ bold: 'true' }), /must be a boolean/);
+  assert.throws(() => validateKaraokeStyle({ italic: 1 }), /must be a boolean/);
+  assert.throws(() => validateKaraokeStyle({ underline: 'yes' }), /must be a boolean/);
+  assert.throws(() => validateKaraokeStyle({ uppercase: 0 }), /must be a boolean/);
+  assert.throws(() => validateKaraokeStyle({ textBgEnabled: '1' }), /must be a boolean/);
+  assert.throws(() => validateKaraokeStyle({ includeAudio: 'no' }), /must be a boolean/);
+});

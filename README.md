@@ -32,13 +32,13 @@ Fresh runtime assembly: run scripts/bootstrap-whisperx-runtime.ps1 with uv insta
 
 Build the folder application with `npm run package:win`. The package is checked against source before publication. Calling `scripts/package-win.ps1` directly without `-Folder` creates a portable EXE instead.
 
-To assemble the full release, run `scripts/build-speech-resources.py` with the bundled Python first, rebuild the folder application so it includes the generated speech-resource manifest, then run `scripts/build-release.py --seven <path-to-7za.exe>`. This produces Setup, its runtime data, shared speech resources, and checksums in `dist/release/`. Use `--prepared-parts` to rebuild Setup from existing numbered Runtime ZIP parts without recompressing them. After testing, commit and push the matching sources to main, then run `scripts/publish-release.ps1` with an authenticated GitHub CLI. Publishing verifies every local and uploaded checksum before making the beta available; rerun the publisher to resume an interrupted draft.
+To assemble the full release, run `scripts/build-speech-resources.py` with the bundled Python first, rebuild the folder application so it includes the generated speech-resource manifest, then run `scripts/build-release.py --seven <path-to-7za.exe>`. This produces Setup, its runtime data, shared speech resources, and checksums in `dist/release/`. Use `--prepared-parts` to rebuild Setup from existing numbered Runtime ZIP parts without recompressing them. After testing, commit and push the matching sources to main, then run `scripts/publish-release.ps1` with an authenticated GitHub CLI. Publishing verifies every local and uploaded checksum before making the release available; rerun the publisher to resume an interrupted draft.
 
 Every successful EXE rebuild runs guarded project cleanup after package verification. It keeps only the current release (plus any older build still in use), removes the legacy rollback launcher and unused recognized build folders, and clears only `data/runtime-verification`, `data/uv-cache`, and `data/electron-probe-runtime`. Settings, media, models, working Python runtimes, test evidence, source code, and development dependencies are retained. Failed builds do not trigger this cleanup. Preview cleanup with `node scripts/clean-project.mjs`; apply it with `--apply`. The latest cleanup report is saved to `data/logs/project-cleanup.json`.
 
 ## Troubleshooting
 
-Startup stages and failures are recorded in data/startup.log and data/launch.log. The launcher waits up to 30 seconds for the application window readiness signal. A failure before main-entry can originate in native Electron initialization; preserve logs and crash dumps before changing the runtime. The beta release has passed installer extraction, launcher/window startup, CPU/CUDA runtime import, and speech-resource integrity checks on the build machine.
+Startup stages and failures are recorded in data/startup.log and data/launch.log (when `CAPS_DEBUG_TIMING=1` is set for `startup.log`). The launcher waits up to 30 seconds for the application window readiness signal. A failure before main-entry can originate in native Electron initialization; preserve logs and crash dumps before changing the runtime. The 1.0.0 release has passed installer extraction, launcher/window startup, CPU/CUDA runtime import, and speech-resource integrity checks on the build machine.
 
 If a model cannot fit, choose a smaller model or CPU. If playback is unavailable, caption text can still be edited; use H.264/AAC MP4 for broad playback compatibility. Subtitle-only inputs do not require transcription models.
 
@@ -50,7 +50,7 @@ Renderer sandboxing and context isolation remain enabled, with validated IPC and
 
 Run unit/regression tests, verify packaged files, launch the EXE outside the managed runner, test real CPU/CUDA media transcription, cancel/retry a model download, and edit/save captions. Keep the current build; successful rebuilds replace the launcher without creating a rollback copy. Do not remove runtime data as temporary build output.
 
-Installer identity is configured in `build/publisher.json`. The installer displays a GitHub mark and klyde1101 and uses that username in file properties and the Windows installed-app entry. This metadata is separate from Authenticode signing: the beta remains unsigned, so Windows security prompts still say “Unknown publisher.” See [Windows signing](docs/windows-signing.md). Preview the installer without installing with `Setup-x64.exe --preview welcome` (also `download`, `verify`, `extract`, `complete`, or `error`).
+Installer identity is configured in `build/publisher.json`. The installer displays a GitHub mark and klyde1101 and uses that username in file properties and the Windows installed-app entry. This metadata is separate from Authenticode signing: the release remains unsigned, so Windows security prompts still say “Unknown publisher.” See [Windows signing](docs/windows-signing.md). Preview the installer without installing with `Setup-x64.exe --preview welcome` (also `download`, `verify`, `extract`, `complete`, or `error`).
 
 ## Updates and legal notices
 
@@ -62,6 +62,7 @@ Original Caps code is licensed under [MIT](LICENSE). Privacy Policy, Terms of Us
 
 ## Version history
 
+- **1.0.0**: Official 1.0.0 release with Custom Caption (Karaoke) Studio and MP4 export, Premiere-style inspector, consolidated Studio UI, background WhisperX worker pre-warming, LRU preview cache eviction, and hardened IPC, export, and shutdown safeguards.
 - **1.0.0-beta.3**: Waits for the update installer to finish after closing the window (fixing a shutdown timing issue that could leave downloaded updates pending) and reports update installation failures with details in Settings > Updates. See [beta.3 notes](docs/release-1.0.0-beta.3.md).
 - **1.0.0-beta.2**: Added millisecond-precision start/end timing edits in the caption review screen with live playback updates, and simplified exports to SRT-only (leaving any previous TTML files untouched). See [beta.2 notes](docs/release-1.0.0-beta.2.md).
 - **1.0.0-beta.1** (first beta candidate): WhisperX Turbo/Small, live queues, caption editor, Settings, Automatic fallback, startup diagnostics, app updates, offline legal documents, graphical uninstall and the pre-testing fixes. See [release checks](docs/release-checks.md) for remaining publication work.

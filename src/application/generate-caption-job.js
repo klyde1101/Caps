@@ -5,8 +5,9 @@ import { createCaptionCues, extractAlignedTimeline, serializeAndValidateCues } f
 import { CaptionJobError, ERROR_CODES, cancelledError, jobError } from '../errors.js';
 import { captionLayout } from '../captions/layout.js';
 
-import { captionOutputPath } from '../captions/output-path.js';
-export { captionOutputPath };
+import { captionOutputPath, karaokeOutputPath } from '../captions/output-path.js';
+import { exportKaraokeMp4 } from '../karaoke/mp4-exporter.js';
+export { captionOutputPath, karaokeOutputPath };
 
 const MODES = new Set(['social-media']);
 
@@ -17,6 +18,7 @@ export const JOB_STAGES = Object.freeze({
   GROUPING: 'grouping-captions',
   VALIDATING: 'validating',
   WRITING: 'writing-output',
+  RENDERING_KARAOKE: 'rendering-karaoke',
   COMPLETE: 'complete'
 });
 
@@ -72,6 +74,7 @@ export async function generateCaptionJob(request, dependencies = {}) {
     overwrite = true,
     mode = 'social-media',
     grouping = {},
+    karaoke,
     signal,
     onProgress = () => {},
     onInputReady
@@ -148,9 +151,27 @@ export async function generateCaptionJob(request, dependencies = {}) {
     throw outputError(error, operation, finalOutputPath);
   }
 
+  let karaokeOutput;
+  if (karaoke?.enabled) {
+    emit(JOB_STAGES.RENDERING_KARAOKE, { percent: 0 });
+    const renderKaraoke = dependencies.exportKaraokeMp4 ?? exportKaraokeMp4;
+    const karaokeTarget = karaoke.outputPath ?? karaokeOutputPath(inputPath, grouping.orientation);
+    const rendered = await renderKaraoke({
+      cues,
+      style: karaoke,
+      orientation: grouping.orientation,
+      outputPath: karaokeTarget,
+      inputPath,
+      signal,
+      onProgress: (progress) => emit(JOB_STAGES.RENDERING_KARAOKE, progress)
+    });
+    karaokeOutput = rendered.outputPath;
+  }
+
   const result = {
     inputPath,
     outputPath: finalOutputPath,
+    ...(karaokeOutput ? { karaokeOutputPath: karaokeOutput } : {}),
     inputType: isSrt ? 'srt' : 'media',
     sourceType: timeline.sourceType,
     sourceCueCount: timeline.sourceCueCount,

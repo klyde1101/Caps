@@ -9,7 +9,14 @@ export function optimizeCueTiming(cues, options = {}) {
       end = Math.min(end, next.start);
     }
     if (end <= cue.start) throw new Error(`Cannot create positive duration for cue ${index + 1}`);
-    return { ...cue, end };
+    if (!Array.isArray(cue.words) || !cue.words.length) return { ...cue, end };
+    const words = cue.words.map((word, wordIndex) => {
+      const start = Math.max(cue.start, Math.min(end - 1, word.start));
+      let wordEnd = Math.max(start + 1, Math.min(end, word.end));
+      if (wordIndex === cue.words.length - 1 && wordEnd > end) wordEnd = end;
+      return { text: word.text, start, end: wordEnd };
+    });
+    return { ...cue, end, words };
   });
 }
 

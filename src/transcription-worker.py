@@ -81,8 +81,9 @@ class QueueWorker:
         import whisperx.asr  # noqa: F401
         import whisperx.alignment  # noqa: F401
         self.imported = True
-        print('[CapsTiming] ' + json.dumps({'stage': 'whisperx-imports',
-            'seconds': time.perf_counter() - started, 'device': self.device}), file=sys.stderr, flush=True)
+        if os.environ.get('CAPS_DEBUG_TIMING') == '1':
+            print('[CapsTiming] ' + json.dumps({'stage': 'whisperx-imports',
+                'seconds': time.perf_counter() - started, 'device': self.device}), file=sys.stderr, flush=True)
 
     def warmup(self, command):
         self.ensure_imports()
@@ -104,8 +105,9 @@ class QueueWorker:
                 'float16' if self.cuda else 'int8') if self.args.compute_type == 'default' else self.args.compute_type,
             local_files_only=True)
         self.selection = selection
-        print('[CapsTiming] ' + json.dumps({'stage': 'recognition-model-load',
-            'seconds': time.perf_counter() - started, 'device': self.device}), flush=True)
+        if os.environ.get('CAPS_DEBUG_TIMING') == '1':
+            print('[CapsTiming] ' + json.dumps({'stage': 'recognition-model-load',
+                'seconds': time.perf_counter() - started, 'device': self.device}), file=sys.stderr, flush=True)
 
     def reset(self, command):
         self.release()
@@ -150,8 +152,9 @@ class QueueWorker:
             started = time.perf_counter()
             model, metadata = whisperx.load_align_model(language_code='en', device=self.device,
                 model_dir=self.args.alignment_dir, model_cache_only=True)
-            print('[CapsTiming] ' + json.dumps({'stage': 'alignment-model-load',
-                'seconds': time.perf_counter() - started, 'device': self.device}), flush=True)
+            if os.environ.get('CAPS_DEBUG_TIMING') == '1':
+                print('[CapsTiming] ' + json.dumps({'stage': 'alignment-model-load',
+                    'seconds': time.perf_counter() - started, 'device': self.device}), file=sys.stderr, flush=True)
             for item in self.transcripts:
                 started = time.perf_counter()
                 index = item['fileIndex']
@@ -177,8 +180,9 @@ def main():
     parser.add_argument('--cpu_threads', type=int, default=0)
     started = time.perf_counter()
     worker = QueueWorker(parser.parse_args())
-    print('[CapsTiming] ' + json.dumps({'stage': 'python-runtime-init',
-        'seconds': time.perf_counter() - started, 'device': getattr(worker, 'device', 'unknown')}), file=sys.stderr, flush=True)
+    if os.environ.get('CAPS_DEBUG_TIMING') == '1':
+        print('[CapsTiming] ' + json.dumps({'stage': 'python-runtime-init',
+            'seconds': time.perf_counter() - started, 'device': getattr(worker, 'device', 'unknown')}), file=sys.stderr, flush=True)
     try:
         # Node writes UTF-8; Windows text stdin may default to a legacy code page.
         for line in sys.stdin.buffer:

@@ -1,7 +1,12 @@
 import { characterCount, captionFits } from './layout.js';
 
 function cueFromWords(words) {
-  return { start: words[0].start, end: words.at(-1).end, text: words.map((word) => word.text).join(' ') };
+  return {
+    start: words[0].start,
+    end: words.at(-1).end,
+    text: words.map((word) => word.text).join(' '),
+    words: words.map(({ text, start, end }) => ({ text, start, end }))
+  };
 }
 
 // Keep every source word while choosing the most natural short thought boundary.

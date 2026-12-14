@@ -51,7 +51,8 @@ try {
     if (-not @($releases | Where-Object tagName -eq $tag).Count) {
         if ($UpdateExisting) { throw 'The requested existing release was not found; no new release was created.' }
         # Upload while still a draft so models and packages become available together.
-        gh release create $tag --repo $repo --target $head --title "Caps v$version" --notes-file $notes --draft --prerelease
+        $prereleaseArg = if ($version -match '-') { '--prerelease' } else { '--prerelease=false' }
+        gh release create $tag --repo $repo --target $head --title "Caps v$version" --notes-file $notes --draft $prereleaseArg
         if ($LASTEXITCODE -ne 0) { throw 'Cannot create release draft.' }
     }
     # GitHub's lookup by tag excludes drafts. Find the draft's release ID first.
@@ -156,7 +157,8 @@ try {
         }
     }
     if ($release.draft -and -not $KeepDraft) {
-        gh release edit $tag --repo $repo --tag $tag --target $head --notes-file $notes --draft=false --prerelease
+        $prereleaseFlag = if ($version -match '-') { '--prerelease' } else { '--prerelease=false' }
+        gh release edit $tag --repo $repo --tag $tag --target $head --notes-file $notes --draft=false $prereleaseFlag
         if ($LASTEXITCODE -ne 0) { throw 'Assets uploaded. Publishing the draft failed; run this script again.' }
         $release = gh api "repos/$repo/releases/$($release.id)" | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0 -or $release.draft -or $release.tag_name -ne $tag) {

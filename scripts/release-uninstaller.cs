@@ -112,22 +112,25 @@ sealed class UninstallerWindow:SetupWindow {
         primary.Click+=(s,e)=>{if(complete)Close();else if(preview!=null)Finish(null);else StartRemoval();};
         secondary.Click+=(s,e)=>Close();FormClosing+=(s,e)=>{if(busy)e.Cancel=true;};
         Shown+=(s,e)=>{if(preview=="complete")Finish(null);else if(preview=="error")Finish(new IOException("Close Caps and try again. A file is currently in use."));
-            else if(preview=="remove"){SetBusy();progress.Indeterminate=false;progress.Value=.42;status.Text="Removing app files";percent.Text="42%";steps.Current=1;}};
+            else if(preview=="remove"){SetBusy();progress.Indeterminate=false;progress.Value=.42;status.Text="Removing app files";percent.Text="42%";percent.Visible=true;steps.Current=1;}};
     }
-    void SetBusy(){busy=preview==null;primary.Enabled=false;secondary.Enabled=false;details.Visible=false;folder.Visible=false;progress.Visible=true;progress.Value=0;progress.Indeterminate=true;progress.Active=true;progress.Failed=false;steps.Current=0;percent.Text="";
+    void SetBusy(){busy=preview==null;primary.Enabled=false;primary.Danger=false;secondary.Enabled=false;details.Visible=false;folder.Visible=false;progress.Visible=true;progress.Value=0;progress.Indeterminate=true;progress.Active=true;progress.Failed=false;progress.Complete=false;steps.Current=0;percent.Text="";percent.Visible=false;percent.ForeColor=Skin.Text;status.ForeColor=Skin.Text;
+        layout.Card.SetState("active");layout.Version.DotColor=Skin.Accent;layout.Version.Invalidate();
         primary.Text="Uninstalling...";subtitle.Text="";
         heading.Text="Removing Caps";description.Text="Removing the app and its CPU and GPU speech tools.\nThis may take a few minutes.";status.Text="Checking installed files";}
     void StartRemoval(){SetBusy();Task.Factory.StartNew(()=>{Exception error=null;try{CapsRemoval.Remove((current,total)=>BeginInvoke((Action)(()=>{
-        progress.Indeterminate=false;progress.Value=total==0?1:(double)current/total;status.Text="Removing app files";percent.Text=Math.Floor(progress.Value*100)+"%";steps.Current=1;})), (message,current,total)=>BeginInvoke((Action)(()=>{
-            status.Text=message; progress.Indeterminate=false; progress.Value=(double)current/total; percent.Text=Math.Floor(progress.Value*100)+"%";
+        progress.Indeterminate=false;progress.Value=total==0?1:(double)current/total;status.Text="Removing app files";percent.Text=Math.Floor(progress.Value*100)+"%";percent.Visible=true;steps.Current=1;})), (message,current,total)=>BeginInvoke((Action)(()=>{
+            status.Text=message; progress.Indeterminate=false; progress.Value=(double)current/total; percent.Text=Math.Floor(progress.Value*100)+"%"; percent.Visible=true;
         })));}catch(Exception e){error=e;}
         BeginInvoke((Action)(()=>Finish(error)));});}
-    void Finish(Exception error){busy=false;complete=error==null;progress.Active=false;progress.Indeterminate=false;primary.Enabled=true;secondary.Enabled=!complete;
+    void Finish(Exception error){busy=false;complete=error==null;progress.Active=false;progress.Indeterminate=false;primary.Enabled=true;primary.Danger=false;secondary.Enabled=!complete;
         heading.Text=complete?"Caps was uninstalled":"Something went wrong";
         description.Text=complete?"The app and its bundled runtimes have been removed.":"Close Caps and any tools using its files, then try again.";
-        status.Text=complete?"Uninstall complete":"Some files could not be removed";
-        primary.Text=complete?"Finish":"Try again";secondary.Text="Close";progress.Visible=true;progress.Value=complete?1:0;folder.Visible=false;
-        percent.Text=complete?"100%":"";subtitle.Text="";steps.Current=complete?3:steps.Current;progress.Failed=!complete;
-        if(error!=null){details.Text=error.Message;details.Visible=true;details.BringToFront();}
+        status.Text=complete?"Uninstall complete":"Some files could not be removed";status.ForeColor=complete?Skin.Text:Skin.Error;
+        primary.Text=complete?"Finish":"Try again";secondary.Text="Close";progress.Visible=true;progress.Complete=complete;progress.Value=complete?1:0;folder.Visible=false;
+        percent.Text=complete?"100%":"";percent.Visible=complete;percent.ForeColor=complete?Skin.Success:Skin.Text;subtitle.Text="";subtitle.Visible=false;steps.Current=complete?3:steps.Current;progress.Failed=!complete;
+        layout.Detail.Visible=false;layout.Rate.Visible=false;
+        layout.Card.SetState(complete?"complete":"error");layout.Version.DotColor=complete?Skin.Success:Skin.Error;layout.Version.Invalidate();
+        if(error!=null){details.ScrollBars=ScrollBars.None;details.ForeColor=Skin.Text;details.Bounds=new Rectangle(34,112,596,26);details.Text=error.Message;details.Visible=true;details.BringToFront();layout.Card.Invalidate();}
         note.Text="Your settings, downloaded models, and caption files are kept.";primary.Focus();}
 }

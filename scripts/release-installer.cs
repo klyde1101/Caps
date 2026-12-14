@@ -267,9 +267,9 @@ sealed class InstallerWindow:SetupWindow {
         heading=layout.Heading;description=layout.Description;note=layout.Note;stage=layout.Stage;
         percent=layout.Percent;detail=layout.Detail;part=layout.Part;rate=layout.Rate;steps=layout.Steps;
         folder=layout.Folder;errorDetails=layout.ErrorDetails;progress=layout.Progress;
-        folder.Width = 455;
+        folder.Width = 452;
         browse = new CapsButton(false) { Text = "Browse…", AccessibleName = "Choose installation folder",
-            Bounds = new Rectangle(504, 48, 135, 40) };
+            Bounds = new Rectangle(508, 54, 132, 38) };
         layout.Card.Controls.Add(browse);
         browse.BringToFront();
         browse.Click += (sender, args) => {
@@ -283,7 +283,7 @@ sealed class InstallerWindow:SetupWindow {
         };
         folder.VisibleChanged += (sender,args) => browse.Visible = folder.Visible;
         primary=layout.Primary;secondary=layout.Secondary;detailsLink=layout.DetailsLink;
-        errorDetails.Bounds=new Rectangle(24,20,616,116);
+        errorDetails.Bounds=new Rectangle(34,28,596,108);
         detailsLink.LinkClicked+=(s,e)=>{errorDetails.Visible=!errorDetails.Visible;errorDetails.BringToFront();detailsLink.Text=errorDetails.Visible?"Hide details":"Show details";};
         AcceptButton=primary;
         primary.Click+=(s,e)=>{if(complete) {if(preview==null)Process.Start(new ProcessStartInfo(Path.Combine(destination,"Caps.exe")) {WorkingDirectory=destination});Close();}
@@ -316,7 +316,8 @@ sealed class InstallerWindow:SetupWindow {
         }
         cancellation=new CancellationTokenSource();busy=true;complete=false;primary.Enabled=false;primary.Text="Installing...";secondary.Enabled=true;secondary.Text="Cancel";
         folder.Visible=false;errorDetails.Visible=false;detailsLink.Visible=false;note.Visible=true;
-        steps.Current=0;progress.Failed=false;
+        steps.Current=0;progress.Failed=false;progress.Complete=false;percent.ForeColor=Skin.Text;
+        layout.Card.SetState("active");layout.Version.DotColor=Skin.Accent;layout.Version.Invalidate();
         progress.Visible=true;progress.Active=true;progress.Indeterminate=true;progress.Value=0;
         clock.Restart();estimate.Reset();currentStage="";
         ApplyProgress(new InstallProgress {Stage="prepare",Message="Connecting to the release downloads"});
@@ -333,9 +334,11 @@ sealed class InstallerWindow:SetupWindow {
         description.Text="Caps makes captions right on your PC. It needs to download some speech tools first. This only happens once.";
         stage.Text=p.Stage=="download"?"Downloading speech tools":p.Stage=="verify"?"Checking your files":p.Stage=="extract"?"Installing Caps":p.Stage=="finish"&&p.Total>0?"Registering installed files":p.Stage=="finish"?"Adding the finishing touches":"Preparing your speech tools";
         part.Text=(p.Stage=="download"||p.Stage=="verify")&&p.Count>0?"Part "+p.Index+" of "+p.Count:p.Stage=="extract"?"Setting up the CPU and GPU tools":"Preparing Caps for your Windows account";
+        part.Visible=part.Text.Length>0;
         stage.ForeColor=Skin.Text;progress.Visible=true;progress.Active=true;progress.Indeterminate=p.Total<=0||p.Stage=="verify";
         double ratio=p.Total>0?Math.Max(0,Math.Min(1,(double)p.Current/p.Total)):0;progress.Value=ratio;
         percent.Text=!progress.Indeterminate?Math.Floor(ratio*100).ToString(CultureInfo.InvariantCulture)+"%":"";
+        percent.Visible=percent.Text.Length>0;
         progress.AccessibleName=stage.Text;progress.AccessibleDescription=stage.Text+", "+percent.Text;folder.Visible=false;
         double now=clock.Elapsed.TotalSeconds;
         if(p.Stage=="download")estimate.Update(now,p.Current);
@@ -343,27 +346,31 @@ sealed class InstallerWindow:SetupWindow {
         rate.Text="";
         if(p.Stage=="download"&&estimate.Speed>0){rate.Text=Bytes(estimate.Speed)+"/s";
             string remaining=estimate.Remaining(Math.Max(0,p.Total-p.Current));if(remaining.Length>0)rate.Text+=" \u00b7 "+remaining;}
+        rate.Visible=rate.Text.Length>0;
+        detail.Width=rate.Visible?(int)(300*LayoutScale):(int)(616*LayoutScale);
         int current=p.Stage=="verify"?1:p.Stage=="extract"||p.Stage=="finish"?2:0;
         steps.Current=current;
-        note.Text="ⓘ  You can keep using your computer while Caps installs.";if(p.Stage=="finish")secondary.Enabled=false;
+        note.Text="You can keep using your computer while Caps installs.";if(p.Stage=="finish")secondary.Enabled=false;
     }
     void Finish(Exception error) {
         busy=false;progress.Active=false;progress.Indeterminate=false;primary.Enabled=true;secondary.Enabled=true;secondary.Text="Close";
-        folder.Visible=false;progress.Visible=true;rate.Text="";part.Text="";
-        if(error==null){complete=true;progress.Value=1;percent.Text="100%";heading.Text="Caps is ready";
+        folder.Visible=false;progress.Visible=true;rate.Text="";rate.Visible=false;part.Text="";part.Visible=false;detail.Width=(int)(616*LayoutScale);
+        if(error==null){complete=true;progress.Complete=true;progress.Value=1;percent.Text="100%";percent.Visible=true;percent.ForeColor=Skin.Success;heading.Text="Caps is ready";
             description.Text="Your captions stay on your computer.\nOpen Caps and choose a speech model in Settings to get started.";
-            stage.Text="Installation complete";detail.Text="Caps has been added to your Start menu.";
-            steps.Current=3;
+            stage.Text="Installation complete";stage.ForeColor=Skin.Text;detail.Text="Caps has been added to your Start menu.";
+            steps.Current=3;layout.Card.SetState("complete");layout.Version.DotColor=Skin.Success;layout.Version.Invalidate();
             note.Text="Your first model download needs an internet connection.";primary.Text="Open Caps";secondary.Text="Close";
-        } else {bool stopped=error is OperationCanceledException;heading.Text="Something went wrong";progress.Failed=true;progress.Invalidate();
+        } else {bool stopped=error is OperationCanceledException;heading.Text="Something went wrong";progress.Complete=false;progress.Failed=true;progress.Invalidate();
             description.Text=stopped?"You can run Setup again whenever you're ready.":"Check your connection and available disk space, then try again.";
-            stage.Text=stopped?"Setup was cancelled":"Setup needs your attention";percent.Text="";part.Text="You can try again when you are ready";detail.Text="Retry to download, check files, and install Caps.";
+            stage.Text=stopped?"Setup was cancelled":"Setup needs your attention";stage.ForeColor=Skin.Error;percent.Text="";percent.Visible=false;percent.ForeColor=Skin.Text;part.Text="You can try again when you are ready";part.Visible=true;detail.Text="Retry to download, check files, and install Caps.";
+            layout.Card.SetState("error");layout.Version.DotColor=Skin.Error;layout.Version.Invalidate();
             note.Text="";errorDetails.Text=error.ToString();detailsLink.Visible=!stopped;
             if(detailsLink.Visible){note.Visible=false;detailsLink.BringToFront();}primary.Text="Try again";}
         primary.Focus();
     }
     void Preview(string state) {
-        if(state=="welcome")return;folder.Visible=false;primary.Enabled=false;primary.Text="Installing...";progress.Visible=true;progress.Active=true;
+        if(state=="welcome")return;folder.Visible=false;primary.Enabled=false;primary.Text="Installing...";progress.Visible=true;progress.Active=true;progress.Complete=false;
+        layout.Card.SetState("active");layout.Version.DotColor=Skin.Accent;layout.Version.Invalidate();
         steps.Current=0;clock.Restart();
         if(state=="complete"){Finish(null);return;}if(state=="error"){Finish(new IOException("The download was interrupted. Check your internet connection and try again."));return;}
         long total=0;foreach(var f in Setup.Payload.files)total+=f.size;long current=(long)(total*.42);

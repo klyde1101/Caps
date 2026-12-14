@@ -1,0 +1,331 @@
+/* Screen 2 — Processing / Live Queue (#processing-view)
+   Mission Control render queue with deterministic progress and tabular telemetry. */
+
+#processing-view {
+  gap: var(--s-5);
+  max-width: 960px;
+}
+
+.processing-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-2) var(--s-4);
+}
+
+#processor-progress {
+  font-size: var(--t-meta);
+  color: var(--ink-muted);
+}
+
+#batch-progress-label {
+  width: 100%;
+  font-size: var(--t-meta);
+  color: var(--ink-muted);
+}
+
+/* Top Progress Card */
+.progress-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-4);
+  padding: var(--s-5);
+  border-radius: var(--r-panel);
+  border: 1px solid var(--line);
+  background: var(--bg-surface);
+}
+
+/* Connected 4-step pipeline stepper */
+.job-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--s-2);
+}
+
+.job-steps li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 8px 12px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line);
+  background: var(--bg-sunken);
+  color: var(--ink-subtle);
+  font-size: var(--t-meta);
+  font-weight: 500;
+  transition: border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+
+.job-steps li::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line-strong);
+  flex: none;
+}
+
+.job-steps li[data-state="current"],
+.job-steps li[data-state="active"] {
+  border-color: var(--accent-line);
+  background: var(--accent-tint);
+  color: var(--ink);
+}
+
+.job-steps li[data-state="current"]::before,
+.job-steps li[data-state="active"]::before {
+  background: var(--accent);
+}
+
+.job-steps li[data-state="done"] {
+  border-color: var(--success-line);
+  background: var(--success-tint);
+  color: var(--ink);
+}
+
+.job-steps li[data-state="done"]::before {
+  background: var(--success);
+}
+
+.progress-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  font-size: var(--t-body);
+}
+
+#stage-label {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+#elapsed,
+#progress-count,
+#progress-percent,
+#estimated-time {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-mono);
+  color: var(--ink-muted);
+}
+
+.progress-footer {
+  font-size: var(--t-meta);
+  color: var(--ink-muted);
+}
+
+/* Queue list */
+.queue-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+}
+
+.queue-heading strong {
+  font-size: var(--t-section);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+#queue-reorder-hint {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.file-progress-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+}
+
+/* Queue Row: clean vertical stack of head / bar / meta, with handle + controls on waiting rows */
+.file-progress-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "head"
+    "bar"
+    "meta";
+  align-items: center;
+  row-gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--r-panel);
+  border: 1px solid var(--line);
+  background: var(--bg-surface);
+  transition: border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out);
+}
+
+.file-progress-row.queue-waiting {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "handle head controls"
+    "handle bar  controls"
+    "handle meta controls";
+  column-gap: var(--s-3);
+  cursor: grab;
+}
+
+.file-progress-row[data-state="active"] {
+  border-color: var(--accent-line);
+}
+
+.file-progress-row.queue-dragging {
+  opacity: 0.55;
+  border-color: var(--accent);
+}
+
+.file-progress-row.queue-drop-target {
+  border-color: var(--accent);
+  background: var(--accent-tint);
+}
+
+.queue-handle {
+  grid-area: handle;
+  display: grid;
+  place-items: center;
+  color: var(--ink-subtle);
+  user-select: none;
+  width: 20px;
+  height: 24px;
+}
+
+.queue-handle svg {
+  width: 14px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+}
+
+.file-progress-head {
+  grid-area: head;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  min-width: 0;
+}
+
+.file-progress-head strong {
+  font-size: var(--t-body);
+  font-weight: 500;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-progress-head span {
+  flex: none;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-mono);
+  color: var(--ink-muted);
+}
+
+.file-progress-row > progress {
+  grid-area: bar;
+  height: 5px;
+}
+
+.file-progress-meta {
+  grid-area: meta;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.file-progress-meta > span:last-child {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.queue-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line);
+  background: var(--bg-sunken);
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.file-progress-row[data-state="active"] .queue-badge {
+  border-color: var(--accent-line);
+  background: var(--accent-tint);
+  color: var(--accent-text);
+}
+
+.file-progress-row[data-state="awaiting-alignment"] .queue-badge {
+  border-color: var(--line-strong);
+  background: var(--bg-elevated);
+  color: var(--ink);
+}
+
+.file-progress-row[data-state="complete"] .queue-badge {
+  border-color: var(--success-line);
+  background: var(--success-tint);
+  color: var(--success);
+}
+
+.file-progress-row[data-state="failed"] .queue-badge {
+  border-color: var(--danger-line);
+  background: var(--danger-tint);
+  color: var(--danger);
+}
+
+.queue-controls {
+  grid-area: controls;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.queue-controls button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+}
+
+.queue-status {
+  font-size: var(--t-meta);
+  color: var(--ink-muted);
+}
+
+.queue-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding-top: var(--s-2);
+}
+
+.processing-settings-note {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+@media (max-width: 760px) {
+  .job-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

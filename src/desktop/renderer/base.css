@@ -1,0 +1,714 @@
+/* Base layout, typography, Electron window chrome, buttons, forms, dialogs, and toasts. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--bg-canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--t-body);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+}
+
+body.settings-open {
+  overflow: hidden;
+}
+
+/* Visually hidden accessibility utility */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Unified inline stroke SVG icons */
+.ui-icon {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.ui-icon.tone-accent { color: var(--accent); }
+.ui-icon.tone-warning { color: var(--warning); }
+.ui-icon.tone-success { color: var(--success); }
+.ui-icon.tone-danger { color: var(--danger); }
+
+/* ─── Electron Window Chrome (46px Titlebar Overlay) ────────────────────── */
+
+.topbar {
+  position: relative;
+  flex: none;
+  height: var(--chrome-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-4);
+  padding-left: var(--s-4);
+  padding-right: calc(max(var(--chrome-native-controls-width), calc(100vw - env(titlebar-area-width, calc(100vw - var(--chrome-native-controls-width))))) + 8px);
+  background: var(--bg-bar);
+  border-bottom: 1px solid var(--line);
+  user-select: none;
+  -webkit-app-region: drag;
+  z-index: 20;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.brand-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  flex: none;
+  display: block;
+}
+
+.brand-name {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--ink);
+}
+
+/* Right-side chrome tools (only interactive buttons are no-drag so empty header space stays draggable) */
+.topbar-tools {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex: none;
+}
+
+.topbar-tools button,
+.topbar-tools a {
+  -webkit-app-region: no-drag;
+}
+
+.runtime-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line);
+  background: var(--bg-surface);
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+
+.runtime-pill:hover {
+  background: var(--bg-elevated);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.runtime-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-subtle);
+  flex: none;
+}
+
+.runtime-pill[data-state="ready"] .runtime-pill-dot {
+  background: var(--success);
+}
+
+.runtime-pill[data-state="warning"] .runtime-pill-dot {
+  background: var(--warning);
+}
+
+.runtime-pill[data-state="warning"] {
+  border-color: var(--warning-line);
+  color: var(--ink);
+}
+
+.github-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--r-control);
+  color: var(--ink-muted);
+  text-decoration: none;
+  opacity: 0.8;
+  transition: background var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-out);
+}
+
+.github-button:hover {
+  background: var(--hover-overlay);
+  opacity: 1;
+}
+
+.github-button img {
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+.topbar #settings-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: var(--chrome-height);
+  padding: 0;
+  margin-right: 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  box-shadow: none;
+  -webkit-app-region: no-drag;
+}
+
+.topbar #settings-toggle::after {
+  content: "";
+  position: absolute;
+  right: -4px;
+  top: 13px;
+  bottom: 13px;
+  width: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+
+.topbar #settings-toggle:hover:not(:disabled) {
+  background: var(--hover-overlay);
+  color: var(--ink);
+}
+
+.topbar #settings-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -4px;
+}
+
+/* ─── Main Scrollable Viewport ──────────────────────────────────────────── */
+
+main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+main:has(#ready-view:not([hidden])) {
+  overflow: hidden;
+}
+
+.view {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: var(--s-5) var(--s-6) var(--s-6);
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.view.centered {
+  justify-content: center;
+  align-items: center;
+  max-width: 600px;
+  text-align: center;
+}
+
+h1, h2, h3, h4, p {
+  margin: 0;
+}
+
+h1 {
+  font-family: var(--font-display);
+  font-size: var(--t-title);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+h2 {
+  font-family: var(--font-display);
+  font-size: var(--t-section);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.muted {
+  color: var(--ink-muted);
+}
+
+/* ─── Unified Button System (Primary / Secondary / Ghost) ───────────────── */
+
+button {
+  font-family: inherit;
+  font-size: var(--t-meta);
+  font-weight: 500;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2);
+  height: 36px;
+  padding: 0 14px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  transition:
+    background var(--motion-fast) var(--ease-out),
+    border-color var(--motion-fast) var(--ease-out),
+    color var(--motion-fast) var(--ease-out),
+    transform var(--motion-fast) var(--ease-out);
+}
+
+button:hover:not(:disabled) {
+  background: var(--segment-active);
+  border-color: var(--line-strong);
+}
+
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+button:disabled {
+  background: var(--bg-surface);
+  border-color: var(--line);
+  color: var(--ink-muted);
+  opacity: 0.72;
+  cursor: not-allowed;
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+button.primary:disabled {
+  background: var(--accent-tint);
+  border-color: var(--accent-line);
+  color: var(--accent-text);
+  opacity: 0.85;
+}
+
+button.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+button.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ink-muted);
+}
+
+button.ghost:hover:not(:disabled) {
+  background: var(--hover-overlay);
+  color: var(--ink);
+}
+
+button.danger {
+  background: var(--danger-tint);
+  border-color: var(--danger-line);
+  color: var(--danger);
+}
+
+button.danger:hover:not(:disabled) {
+  background: var(--danger-line);
+  color: var(--ink);
+}
+
+button.ghost.danger {
+  background: transparent;
+  border-color: var(--danger-line);
+  color: var(--danger);
+}
+
+button.ghost.danger:hover:not(:disabled) {
+  background: var(--danger-tint);
+}
+
+button.inline-link,
+button.review-link {
+  height: auto;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-text);
+  font-size: var(--t-meta);
+  font-weight: 500;
+  border-radius: 4px;
+}
+
+button.inline-link:hover:not(:disabled),
+button.review-link:hover:not(:disabled) {
+  background: var(--accent-tint);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* ─── Form Controls ─────────────────────────────────────────────────────── */
+
+input[type="text"],
+input[type="number"],
+input[type="search"],
+select,
+textarea {
+  font-family: inherit;
+  font-size: var(--t-body);
+  color: var(--ink);
+  background: var(--bg-sunken);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-control);
+  transition: border-color var(--motion-fast) var(--ease-out), background var(--motion-fast) var(--ease-out);
+}
+
+input[type="text"],
+input[type="number"],
+input[type="search"],
+select {
+  height: 36px;
+  padding: 0 12px;
+}
+
+select {
+  appearance: none;
+  padding-right: 34px;
+  background-image: var(--select-chevron);
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 16px 16px;
+  cursor: pointer;
+}
+
+input:hover:not(:disabled),
+select:hover:not(:disabled),
+textarea:hover:not(:disabled) {
+  border-color: var(--ink-subtle);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--accent);
+}
+
+/* Deterministic Linear Progress Bar */
+progress {
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-elevated);
+}
+
+progress::-webkit-progress-bar {
+  background: var(--bg-elevated);
+  border-radius: 999px;
+}
+
+progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 180ms linear;
+}
+
+/* ─── Error / Recovery View (#failed-view) ──────────────────────────────── */
+
+#failed-view {
+  gap: var(--s-4);
+}
+
+.failed-card {
+  width: 100%;
+  max-width: 540px;
+  padding: var(--s-6);
+  background: var(--bg-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-3);
+  text-align: center;
+}
+
+.error-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--danger-tint);
+  border: 1px solid var(--danger-line);
+  color: var(--danger);
+  display: grid;
+  place-items: center;
+}
+
+.error-badge .ui-icon {
+  width: 22px;
+  height: 22px;
+}
+
+.eyebrow.error {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--danger);
+}
+
+#failed-view #error-message {
+  color: var(--ink);
+  max-width: 46ch;
+}
+
+#failed-view #error-recovery {
+  color: var(--ink-muted);
+  font-size: var(--t-meta);
+  max-width: 48ch;
+}
+
+#failed-view .actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+#failed-view .log-panel {
+  width: 100%;
+  text-align: left;
+  margin-top: var(--s-2);
+}
+
+/* ─── Technical Log Drawer (Processing & Failed) ────────────────────────── */
+
+.log-panel {
+  border: 1px solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+
+.log-panel summary {
+  list-style: none;
+  padding: 10px 14px;
+  font-size: var(--t-meta);
+  font-weight: 500;
+  color: var(--ink-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  user-select: none;
+}
+
+.log-panel summary::-webkit-details-marker {
+  display: none;
+}
+
+.log-panel summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--motion-fast) var(--ease-out);
+  margin-left: 2px;
+}
+
+.log-panel[open] summary::before {
+  transform: rotate(45deg);
+}
+
+.log-panel summary:hover {
+  color: var(--ink);
+  background: var(--hover-overlay);
+}
+
+.log-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-3);
+  border-top: 1px solid var(--line);
+  background: var(--bg-bar);
+}
+
+#copy-log-status {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.log-panel pre {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  background: var(--bg-sunken);
+  border-top: 1px solid var(--line);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* ─── Native Dialogs (#review-confirm, #model-delete-dialog) ────────────── */
+
+dialog {
+  width: min(440px, calc(100vw - 32px));
+  padding: var(--s-6);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-dialog);
+  background: var(--bg-surface);
+  color: var(--ink);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 55%);
+}
+
+dialog::backdrop {
+  background: var(--scrim);
+}
+
+dialog h2 {
+  margin-bottom: var(--s-2);
+}
+
+dialog p {
+  color: var(--ink-muted);
+  font-size: var(--t-body);
+  margin-bottom: var(--s-2);
+}
+
+dialog [data-model-size] {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--t-meta);
+  color: var(--ink);
+}
+
+dialog .actions,
+dialog .review-dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-top: var(--s-5);
+}
+
+/* ─── Floating Toast (#app-toast) ───────────────────────────────────────── */
+
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: var(--s-6);
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  font-size: var(--t-meta);
+  font-weight: 500;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 48%);
+  z-index: 90;
+  pointer-events: none;
+}
+
+/* ─── Subtle Studio Scrollbars ──────────────────────────────────────────── */
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ink-subtle);
+}
+
+/* ─── Responsive Breakpoints & Reduced Motion ───────────────────────────── */
+
+@media (max-width: 760px) {
+  .view {
+    padding: var(--s-4);
+  }
+}
+
+@media (max-width: 480px) {
+  .runtime-pill {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -5,189 +5,861 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' file:; connect-src 'none'; object-src 'none'; base-uri 'none'">
   <title>Caps</title>
-  <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="tokens.css">
-  <link rel="stylesheet" href="workspace.css">
-  <link rel="stylesheet" href="editor-controls.css">
-  <link rel="stylesheet" href="round3.css">
-  <link rel="stylesheet" href="settings-page.css">
-  <link rel="stylesheet" href="settings-refresh.css">
-  <link rel="stylesheet" href="review-tokens.css">
-  <link rel="stylesheet" href="review-screen.css">
-  <link rel="stylesheet" href="window-chrome.css">
-  <link rel="stylesheet" href="updates-legal.css">
-  <link rel="stylesheet" href="github-button.css">
+  <link rel="stylesheet" href="base.css">
+  <link rel="stylesheet" href="ready.css">
+  <link rel="stylesheet" href="processing.css">
+  <link rel="stylesheet" href="review.css">
+  <link rel="stylesheet" href="karaoke.css">
+  <link rel="stylesheet" href="settings.css">
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><img class="brand-icon" src="../../assets/caps-logo.svg" alt="Caps logo"><strong class="brand-name">Caps</strong><span id="brand-engine" class="brand-engine">WhisperX</span></div>
-    <a id="github-button" class="github-button" href="https://github.com/klyde1101/Caps" target="_blank" rel="noopener noreferrer" title="Caps on GitHub" aria-label="Caps on GitHub (opens in your browser)"><img src="../../assets/github-light.webp" width="16" height="16" alt="" draggable="false"></a>
-    <button id="settings-toggle" class="ghost icon-button" type="button" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="settings-panel"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 3 .6 2.1-1.8 1-2.1-.5-2 3.4 1.5 1.6v2L3.7 14l2 3.4 2.1-.5 1.8 1L10.2 20h3.6l.6-2.1 1.8-1 2.1.5 2-3.4-1.5-1.4v-2l1.5-1.6-2-3.4-2.1.5-1.8-1L13.8 3Z"/><circle cx="12" cy="11.5" r="3"/></svg></button>
+    <div class="brand">
+      <img class="brand-icon" src="../../assets/caps-logo.svg" alt="Caps logo">
+      <strong class="brand-name">Caps</strong>
+    </div>
+    <div class="topbar-tools">
+      <button id="runtime-pill" class="runtime-pill" type="button" title="Open model and device settings">
+        <span class="runtime-pill-dot" aria-hidden="true"></span>
+        <span id="runtime-pill-label">Checking setup…</span>
+      </button>
+      <a id="github-button" class="github-button" href="https://github.com/klyde1101/Caps" target="_blank" rel="noopener noreferrer" title="Caps on GitHub" aria-label="Caps on GitHub (opens in your browser)"><img src="../../assets/github-light.webp" width="16" height="16" alt="" draggable="false"></a>
+      <button id="settings-toggle" class="ghost icon-button" type="button" title="Settings" aria-label="Settings" aria-expanded="false" aria-controls="settings-panel"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 3 .6 2.1-1.8 1-2.1-.5-2 3.4 1.5 1.6v2L3.7 14l2 3.4 2.1-.5 1.8 1L10.2 20h3.6l.6-2.1 1.8-1 2.1.5 2-3.4-1.5-1.4v-2l1.5-1.6-2-3.4-2.1.5-1.8-1L13.8 3Z"/><circle cx="12" cy="11.5" r="3"/></svg></button>
+    </div>
   </header>
   <main>
     <section id="ready-view" class="view" aria-labelledby="ready-title">
-      <div class="hero"><h1 id="ready-title">New captions</h1><p class="intro">Turn audio and video into edit-ready captions. Everything runs on your device.</p></div>
-      <div id="environment-banner" class="notice" role="status" hidden><strong>Media transcription needs setup.</strong><span id="environment-message"></span><button id="open-setup" class="ghost" type="button">Open settings</button></div>
+      <div class="hero">
+        <h1 id="ready-title">New captions</h1>
+        <p class="intro">Turn audio and video into edit-ready captions. Everything runs on your device.</p>
+      </div>
+      <div id="environment-banner" class="notice" role="status" hidden>
+        <strong>Media transcription needs setup.</strong>
+        <span id="environment-message"></span>
+        <button id="open-setup" class="ghost" type="button">Open settings</button>
+      </div>
       <div class="workflow-grid">
         <div class="input-stage">
           <div id="drop-zone" class="drop-zone" aria-describedby="drop-help">
-            <span class="drop-icon" aria-hidden="true"><svg class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5"/></svg></span>
-            <div class="drop-copy"><strong>Drop your files here</strong><span id="drop-help">Video, audio, or an aligned subtitle file. Drag them in, or browse.</span></div>
-            <button id="select-input" class="primary" type="button"><svg class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 8V5h6l2 2h10v3M3 8h18l-3 12H3Z"/></svg><span class="button-label">Choose files</span></button>
-            <span class="file-formats"><span><svg class="ui-icon tone-accent" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="14" height="16" rx="2"/><path d="m17 9 4-2v10l-4-2M7 8h6"/></svg>Video</span><span><svg class="ui-icon tone-warning" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18V6l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="16" rx="3" ry="2"/></svg>Audio</span><span><svg class="ui-icon tone-success" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H5v18h14V8Zm0 0v5h5M8 13h8m-8 4h6"/></svg>Aligned SRT</span></span>
+            <span class="drop-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5"/></svg></span>
+            <div class="drop-copy">
+              <strong>Drop your files here</strong>
+              <span id="drop-help">Video, audio, or an aligned subtitle file. Drag them in, or browse.</span>
+            </div>
+            <button id="select-input" class="primary" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 8V5h6l2 2h10v3M3 8h18l-3 12H3Z"/></svg><span class="button-label">Choose files</span></button>
+            <span class="file-formats">
+              <span><svg class="ui-icon tone-accent" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="14" height="16" rx="2"/><path d="m17 9 4-2v10l-4-2M7 8h6"/></svg>Video</span>
+              <span><svg class="ui-icon tone-warning" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18V6l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="16" rx="3" ry="2"/></svg>Audio</span>
+              <span><svg class="ui-icon tone-success" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H5v18h14V8Zm0 0v5h5M8 13h8m-8 4h6"/></svg>Aligned SRT</span>
+            </span>
           </div>
-          <article id="file-card" class="file-card batch-card" hidden><div class="batch-head"><span id="file-count"></span><div><button id="add-inputs" class="ghost" type="button"><svg class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 8V5h6l2 2h10v3M3 8h18l-3 12H3Z"/></svg><span class="button-label">Add files</span></button><button id="clear-inputs" class="ghost" type="button">Clear</button></div></div><ul id="file-list" class="file-list" aria-label="Selected source files"></ul></article>
+          <article id="file-card" class="file-card batch-card" hidden>
+            <div class="batch-head">
+              <span id="file-count"></span>
+              <div>
+                <button id="add-inputs" class="ghost" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 8V5h6l2 2h10v3M3 8h18l-3 12H3Z"/></svg><span class="button-label">Add files</span></button>
+                <button id="clear-inputs" class="ghost" type="button">Clear</button>
+              </div>
+            </div>
+            <ul id="file-list" class="file-list" aria-label="Selected source files"></ul>
+          </article>
         </div>
         <div class="mode-stage">
-          <div class="mode-picker" aria-label="Caption settings"><div class="mode-card">
-            <fieldset class="orientation-picker" aria-describedby="orientation-help"><legend>Video orientation</legend><div class="orientation-options"><input type="radio" name="orientation" value="9:16" checked hidden aria-hidden="true" tabindex="-1">
-                  <button type="button" class="orientation-toggle" data-orientation="9:16" aria-pressed="true" aria-label="9:16 Vertical"><svg class="orientation-shape" viewBox="-1 -1 50 34" aria-hidden="true"><rect x="15" y="0" width="18" height="32" rx="2"/></svg><strong>9:16</strong><small>Vertical</small><svg class="ui-icon orientation-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg></button><input type="radio" name="orientation" value="4:5"  hidden aria-hidden="true" tabindex="-1">
-                  <button type="button" class="orientation-toggle" data-orientation="4:5" aria-pressed="false" aria-label="4:5 Portrait"><svg class="orientation-shape" viewBox="-1 -1 50 34" aria-hidden="true"><rect x="11.2" y="0" width="25.6" height="32" rx="2"/></svg><strong>4:5</strong><small>Portrait</small><svg class="ui-icon orientation-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg></button><input type="radio" name="orientation" value="16:9"  hidden aria-hidden="true" tabindex="-1">
-                  <button type="button" class="orientation-toggle" data-orientation="16:9" aria-pressed="false" aria-label="16:9 Landscape"><svg class="orientation-shape" viewBox="-1 -1 50 34" aria-hidden="true"><rect x="0" y="2.5" width="48" height="27" rx="2"/></svg><strong>16:9</strong><small>Landscape</small><svg class="ui-icon orientation-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg></button></div></fieldset>
-            <p id="orientation-help" class="sr-only">Captions use up to 5 words per line. Applied to all files.</p>
-          </div></div>
+          <div class="mode-picker" aria-label="Caption settings">
+            <div class="mode-card">
+              <fieldset class="orientation-picker" aria-describedby="orientation-help">
+                <legend>Video orientation</legend>
+                <div class="orientation-options">
+                  <input type="radio" name="orientation" value="9:16" checked hidden aria-hidden="true" tabindex="-1">
+                  <button type="button" class="orientation-toggle" data-orientation="9:16" aria-pressed="true" aria-label="9:16 Vertical"><svg class="orientation-shape" viewBox="-1 -1 50 34" aria-hidden="true"><rect x="15" y="0" width="18" height="32" rx="2"/></svg><strong>9:16</strong><small>Vertical</small><svg class="ui-icon orientation-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg></button>
+                  <input type="radio" name="orientation" value="4:5" hidden aria-hidden="true" tabindex="-1">
+                  <button type="button" class="orientation-toggle" data-orientation="4:5" aria-pressed="false" aria-label="4:5 Portrait"><svg class="orientation-shape" viewBox="-1 -1 50 34" aria-hidden="true"><rect x="11.2" y="0" width="25.6" height="32" rx="2"/></svg><strong>4:5</strong><small>Portrait</small><svg class="ui-icon orientation-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg></button>
+                  <input type="radio" name="orientation" value="16:9" hidden aria-hidden="true" tabindex="-1">
+                  <button type="button" class="orientation-toggle" data-orientation="16:9" aria-pressed="false" aria-label="16:9 Landscape"><svg class="orientation-shape" viewBox="-1 -1 50 34" aria-hidden="true"><rect x="0" y="2.5" width="48" height="27" rx="2"/></svg><strong>16:9</strong><small>Landscape</small><svg class="ui-icon orientation-check" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg></button>
+                </div>
+                <p id="orientation-help" class="orientation-note">Captions use up to 5 words per line. Applied to all files.</p>
+              </fieldset>
+
+              <div class="import-karaoke-panel" aria-label="Karaoke MP4 export options">
+                <div class="import-karaoke-toggle-row">
+                  <span class="run-summary-title">Export format</span>
+                  <div class="import-karaoke-format" role="group" aria-label="Export format">
+                    <button type="button" id="import-format-srt" data-export-format="srt" aria-pressed="true">SRT only</button>
+                    <button type="button" id="import-format-karaoke" data-export-format="karaoke" aria-pressed="false">SRT + Custom Caption</button>
+                  </div>
+                </div>
+                <div id="import-karaoke-options" class="import-karaoke-options" hidden>
+                  <div class="import-karaoke-field full">
+                    <span class="import-karaoke-label">TikTok template</span>
+                    <div id="import-template-dropdown" class="visual-dropdown">
+                      <button type="button" id="import-template-trigger" class="visual-dropdown-trigger" aria-haspopup="listbox" aria-expanded="false">
+                        <span id="import-template-trigger-preview" class="visual-dropdown-current"></span>
+                        <span class="visual-dropdown-chevron" aria-hidden="true">▾</span>
+                      </button>
+                      <div id="import-template-menu" class="visual-dropdown-menu" role="listbox" aria-label="TikTok karaoke templates" hidden></div>
+                    </div>
+                  </div>
+                  <div class="import-karaoke-field full">
+                    <div class="karaoke-field-head">
+                      <label for="import-karaoke-font">Font</label>
+                      <span id="import-font-count">PC fonts</span>
+                    </div>
+                    <div class="karaoke-font-picker">
+                      <input id="import-karaoke-font-search" type="search" placeholder="Search PC fonts…" aria-label="Search installed PC fonts">
+                      <select id="import-karaoke-font" aria-label="Karaoke font"></select>
+                    </div>
+                  </div>
+                  <div class="import-karaoke-field full">
+                    <span class="import-karaoke-label">Background color</span>
+                    <div id="import-bg-dropdown" class="visual-dropdown">
+                      <button type="button" id="import-bg-trigger" class="visual-dropdown-trigger bg-trigger" aria-haspopup="dialog" aria-expanded="false">
+                        <span class="bg-trigger-info">
+                          <span id="import-bg-swatch" class="karaoke-bg-swatch"></span>
+                          <span id="import-bg-label">Green Screen (#00FF00)</span>
+                        </span>
+                        <span class="visual-dropdown-chevron" aria-hidden="true">▾</span>
+                      </button>
+                      <div id="import-bg-popover" class="visual-dropdown-menu bg-wheel-popover" role="dialog" aria-label="Background color wheel picker" hidden>
+                        <div id="import-bg-wheel"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="run-summary">
+                <span class="run-summary-title">Run summary</span>
+                <dl class="run-summary-list">
+                  <div class="run-summary-row">
+                    <dt>Model</dt>
+                    <dd><span id="summary-model">Checking…</span><button id="summary-change-model" class="inline-link" type="button">Change</button></dd>
+                  </div>
+                  <div class="run-summary-row">
+                    <dt>Device</dt>
+                    <dd><span id="summary-device">Auto</span><button id="summary-change-device" class="inline-link" type="button">Change</button></dd>
+                  </div>
+                  <div class="run-summary-row">
+                    <dt>Output File Suffix</dt>
+                    <dd>
+                      <span id="summary-output">Beside source (*_9X16.srt)</span>
+                      <button id="summary-change-suffix" class="inline-link" type="button">Change</button>
+                    </dd>
+                  </div>
+                  <div id="summary-suffix-editor" class="run-summary-suffix-editor" hidden>
+                    <input id="summary-suffix-input" type="text" maxlength="64" placeholder="Default (9X16)" aria-label="Custom output file suffix">
+                    <button id="summary-suffix-save" type="button">Apply</button>
+                    <button id="summary-suffix-reset" class="ghost" type="button">Reset</button>
+                  </div>
+                </dl>
+              </div>
+
+              <div class="export-panel">
+                <div class="output-row" hidden>
+                  <label for="output-path">Output file <span id="output-file-label"></span></label>
+                  <div><input id="output-path" type="text" readonly placeholder="Select an input to see its output path"></div>
+                  <small id="output-help">Exports are saved beside each source file.</small>
+                </div>
+                <div class="export-status">
+                  <p id="ready-status" role="status">Add media to get started</p>
+                  <button id="open-model-settings" class="inline-link" type="button" hidden>Open model settings</button>
+                </div>
+                <button id="edit-captions" class="primary" type="button" hidden>
+                  <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                  <span>Edit Captions</span>
+                </button>
+                <button id="start-job" class="primary" type="button" aria-describedby="ready-status" disabled>
+                  <svg class="ui-icon generate-waveform" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg>
+                  <span>Generate captions</span>
+                  <svg class="ui-icon generate-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
-      <div class="export-panel">
-        <div class="output-row" hidden><label for="output-path">Output file <span id="output-file-label"></span></label><div><input id="output-path" type="text" readonly placeholder="Select an input to see its output path"></div><small id="output-help">Exports are saved beside each source file.</small></div>
-        <div class="export-status"><p id="ready-status" role="status">Add media to get started</p><button id="open-model-settings" class="inline-link" type="button" hidden>Open model settings</button></div>
-        <button id="start-job" class="primary" type="button" aria-describedby="ready-status" disabled><svg class="ui-icon generate-waveform" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg><span>Generate captions</span><svg class="ui-icon generate-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h16m-6-6 6 6-6 6"/></svg></button>
       </div>
     </section>
 
     <section id="processing-view" class="view" hidden aria-labelledby="processing-title">
-      <div class="processing-heading"><h1 id="processing-title">Creating captions</h1><p id="processor-progress" class="muted"></p><p id="batch-progress-label" hidden></p></div>
-      <div class="progress-card">
-        <ol id="job-steps" class="job-steps" aria-label="Processing steps"><li data-step="prepare">Prepare</li><li data-step="transcribe">Transcribe</li><li data-step="align">Align</li><li data-step="export">Export</li></ol>
-        <div class="progress-summary"><span id="stage-label" role="status" aria-live="polite">Preparing</span><span id="elapsed">00:00 elapsed</span></div>
-        <progress id="job-progress" max="100" aria-label="Caption job progress"></progress>
-        <div class="progress-summary progress-footer"><span id="progress-scope" hidden></span><span id="progress-count" hidden></span><span id="progress-percent" hidden></span><span id="estimated-time" hidden></span></div>
+      <div class="processing-heading">
+        <h1 id="processing-title">Creating captions</h1>
+        <p id="processor-progress" class="muted"></p>
+        <p id="batch-progress-label" hidden></p>
       </div>
-      <div class="queue-heading"><strong>Files</strong><span id="queue-reorder-hint" hidden>Drag waiting files to reorder, or use the arrows.</span></div>
+      <div class="progress-card">
+        <ol id="job-steps" class="job-steps" aria-label="Processing steps">
+          <li data-step="prepare">Prepare</li>
+          <li data-step="transcribe">Transcribe</li>
+          <li data-step="align">Align</li>
+          <li data-step="export">Export</li>
+        </ol>
+        <div class="progress-summary">
+          <span id="stage-label" role="status" aria-live="polite">Preparing</span>
+          <span id="elapsed">00:00 elapsed</span>
+        </div>
+        <progress id="job-progress" max="100" aria-label="Caption job progress"></progress>
+        <div class="progress-summary progress-footer">
+          <span id="progress-scope" hidden></span>
+          <span id="progress-count" hidden></span>
+          <span id="progress-percent" hidden></span>
+          <span id="estimated-time" hidden></span>
+        </div>
+      </div>
+      <div class="queue-heading">
+        <strong>Files</strong>
+        <span id="queue-reorder-hint" hidden>Drag waiting files to reorder, or use the arrows.</span>
+      </div>
       <ol id="file-progress-list" class="file-progress-list" aria-label="Transcription queue"></ol>
       <p id="queue-status" class="queue-status" role="status" aria-live="polite" hidden></p>
-      <div class="queue-actions"><button id="add-queue-files" type="button" disabled>Add files</button><button id="cancel-job" class="ghost danger" type="button">Cancel</button></div>
+      <div class="queue-actions">
+        <button id="add-queue-files" type="button" disabled>Add files</button>
+        <button id="cancel-job" class="ghost danger" type="button">Cancel</button>
+      </div>
       <p class="processing-settings-note">Model and device changes apply to the next run.</p>
-      <details class="log-panel"><summary>Technical log</summary><div class="log-tools"><button id="copy-job-log" class="ghost" type="button">Copy log</button><span id="copy-log-status" role="status"></span></div><pre id="technical-log" tabindex="0"></pre></details>
+      <details class="log-panel">
+        <summary>Technical log</summary>
+        <div class="log-tools">
+          <button id="copy-job-log" class="ghost" type="button">Copy log</button>
+          <span id="copy-log-status" role="status"></span>
+        </div>
+        <pre id="technical-log" tabindex="0"></pre>
+      </details>
     </section>
 
     <section id="completed-view" class="view" hidden aria-labelledby="completed-title">
       <div class="completion-heading">
-        <div class="completion-copy"><h1 id="completed-title">Review your captions</h1><div class="review-file-line"><span>Saved as</span> <span id="result-filename"></span> <span>in</span> <span id="completed-path"></span><button id="copy-path" class="review-link" type="button">Copy path</button></div></div>
-        <div class="actions"><button id="process-another" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 5-3v10l-5-3M6 12h6m-3-3v6"/></svg>Add another video</button><button id="open-folder" type="button"><span class="material-icon symbol-folder_open" aria-hidden="true"></span>Open folder</button><button id="save-captions" class="primary" type="button" disabled><span class="material-icon symbol-save" aria-hidden="true"></span><span data-save-label>Save changes</span></button></div>
+        <div class="completion-copy">
+          <h1 id="completed-title">Review your captions</h1>
+          <div class="review-file-line">
+            <span>Saved as</span>
+            <span id="result-filename"></span>
+            <span>in</span>
+            <span id="completed-path"></span>
+            <button id="copy-path" class="review-link" type="button">Copy path</button>
+          </div>
+        </div>
+        <div class="actions">
+          <button id="process-another" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="12" height="12" rx="2"/><path d="m15 10 5-3v10l-5-3M6 12h6m-3-3v6"/></svg>Add another video</button>
+          <button id="open-folder" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5h6l2 2h10v3M3 8h18l-3 12H3Z"/></svg>Open folder</button>
+          <button id="save-captions" class="primary" type="button" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5Z"/><path d="M8 4v6h8V4M8 20v-6h8v6"/></svg><span data-save-label>Save changes</span></button>
+        </div>
       </div>
       <div id="batch-results" class="batch-results" hidden aria-label="Generated caption files"></div>
       <div class="editor-workspace">
         <section class="playback-panel" aria-label="Video playback">
           <div id="caption-player" class="caps-player" tabindex="0" role="region" aria-label="Caption video player">
-            <div class="video-stage"><div id="audio-placeholder" hidden><span class="material-icon symbol-audio_file" aria-hidden="true"></span><p>Audio preview</p></div><video id="caption-video" preload="metadata" playsinline aria-label="Source video"></video><div id="video-caption" class="video-caption" aria-hidden="true" hidden></div></div>
+            <div class="video-stage">
+              <div id="audio-placeholder" hidden>
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="16" rx="3" ry="2"/></svg>
+                <p>Audio preview</p>
+              </div>
+              <video id="caption-video" preload="metadata" playsinline aria-label="Source video"></video>
+              <div id="video-caption" class="video-caption" aria-hidden="true" hidden></div>
+              <canvas id="karaoke-canvas" class="karaoke-canvas" aria-hidden="true" hidden></canvas>
+            </div>
             <div class="player-controls">
-              <div class="player-readout"><div class="player-time"><label class="sr-only" for="player-current">Current time; edit and press Enter to seek</label><input id="player-current" class="player-current" type="text" value="0:00.0" spellcheck="false" autocomplete="off" aria-describedby="player-time-help" disabled><span id="player-duration">0:00.0</span></div></div>
-              <div class="player-seek"><label class="sr-only" for="player-seek">Seek video</label><input id="player-seek" type="range" min="0" max="0" value="0" step="0.01" disabled><output id="player-seek-preview" hidden></output></div>
+              <div class="player-readout">
+                <div class="player-time">
+                  <label class="sr-only" for="player-current">Current time; edit and press Enter to seek</label>
+                  <input id="player-current" class="player-current" type="text" value="0:00.0" spellcheck="false" autocomplete="off" aria-describedby="player-time-help" disabled>
+                  <span id="player-duration">0:00.0</span>
+                </div>
+                <div id="review-orientation-group" class="review-orientation-group" role="group" aria-label="Video orientation">
+                  <button type="button" class="review-orient-btn" data-review-orientation="9:16" aria-pressed="true" title="9:16 Vertical (1080×1920)">9:16</button>
+                  <button type="button" class="review-orient-btn" data-review-orientation="4:5" aria-pressed="false" title="4:5 Portrait (1080×1350)">4:5</button>
+                  <button type="button" class="review-orient-btn" data-review-orientation="16:9" aria-pressed="false" title="16:9 Landscape (1920×1080)">16:9</button>
+                </div>
+              </div>
+              <div class="player-seek">
+                <label class="sr-only" for="player-seek">Seek video</label>
+                <input id="player-seek" type="range" min="0" max="0" value="0" step="0.01" disabled>
+                <output id="player-seek-preview" hidden></output>
+              </div>
               <div class="player-toolbar">
                 <button type="button" data-player="play" aria-label="Play" disabled></button>
-                <button type="button" data-player="back" aria-label="Back 5 seconds" disabled></button><button type="button" data-player="forward" aria-label="Forward 5 seconds" disabled></button>
+                <button type="button" data-player="back" aria-label="Back 5 seconds" disabled></button>
+                <button type="button" data-player="forward" aria-label="Forward 5 seconds" disabled></button>
                 <span class="player-spacer"></span>
-                <div class="speed-control"><button id="player-speed-button" type="button" aria-label="Playback speed" aria-haspopup="menu" aria-expanded="false">1×</button><div id="player-speed-menu" class="speed-menu" role="menu" aria-label="Playback speed" hidden><button type="button" role="menuitemradio" aria-checked="false" data-speed="0.5">0.5×</button><button type="button" role="menuitemradio" aria-checked="false" data-speed="0.75">0.75×</button><button type="button" role="menuitemradio" aria-checked="true" data-speed="1">1×</button><button type="button" role="menuitemradio" aria-checked="false" data-speed="1.25">1.25×</button><button type="button" role="menuitemradio" aria-checked="false" data-speed="1.5">1.5×</button><button type="button" role="menuitemradio" aria-checked="false" data-speed="2">2×</button></div></div>
-                <span class="volume-control"><button type="button" data-player="mute" aria-label="Volume" aria-pressed="false" disabled></button><span class="volume-flyout"><label class="sr-only" for="player-volume">Volume</label><input id="player-volume" type="range" min="0" max="1" step="0.05" value="1" disabled></span></span>
+                <div class="speed-control">
+                  <button id="player-speed-button" type="button" aria-label="Playback speed" aria-haspopup="menu" aria-expanded="false">1×</button>
+                  <div id="player-speed-menu" class="speed-menu" role="menu" aria-label="Playback speed" hidden>
+                    <button type="button" role="menuitemradio" aria-checked="false" data-speed="0.5">0.5×</button>
+                    <button type="button" role="menuitemradio" aria-checked="false" data-speed="0.75">0.75×</button>
+                    <button type="button" role="menuitemradio" aria-checked="true" data-speed="1">1×</button>
+                    <button type="button" role="menuitemradio" aria-checked="false" data-speed="1.25">1.25×</button>
+                    <button type="button" role="menuitemradio" aria-checked="false" data-speed="1.5">1.5×</button>
+                    <button type="button" role="menuitemradio" aria-checked="false" data-speed="2">2×</button>
+                  </div>
+                </div>
+                <span class="volume-control">
+                  <button type="button" data-player="mute" aria-label="Volume" aria-pressed="false" disabled></button>
+                  <span class="volume-flyout">
+                    <label class="sr-only" for="player-volume">Volume</label>
+                    <input id="player-volume" type="range" min="0" max="1" step="0.05" value="1" disabled>
+                  </span>
+                </span>
                 <button type="button" data-player="fullscreen" aria-label="Enter fullscreen" disabled></button>
-              </div><span id="player-time-help" class="sr-only">Enter seconds, MM:SS, HH:MM:SS or HH:MM:SS,mmm. Enter seeks; Escape cancels.</span><span id="player-feedback" class="sr-only" role="status" aria-live="polite"></span>
+              </div>
+              <span id="player-time-help" class="sr-only">Enter seconds, MM:SS, HH:MM:SS or HH:MM:SS,mmm. Enter seeks; Escape cancels.</span>
+              <span id="player-feedback" class="sr-only" role="status" aria-live="polite"></span>
             </div>
           </div>
           <p id="media-status" role="status" hidden></p>
         </section>
-      <section class="preview" aria-labelledby="preview-title">
-        <div class="preview-head"><div><h2 id="preview-title">Captions</h2><p id="preview-count"></p></div><label class="review-search"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg><span class="sr-only">Find a caption</span><input id="preview-search" type="search" placeholder="Find a caption"><button id="clear-caption-search" type="button" aria-label="Clear search" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M7 17 17 7"/></svg></button></label></div>
-        <p class="review-instruction">Select a caption to edit its text or times. Click a timestamp to seek.</p>
-        <div class="table-wrap" tabindex="0" aria-label="Caption list"><table><thead><tr><th class="cue-number" aria-hidden="true">#</th><th>Start</th><th>End</th><th>Caption</th></tr></thead><tbody id="preview-body"></tbody></table><p id="caption-empty" hidden>No captions match your search</p></div>
-      </section>
+        <section class="preview" aria-labelledby="preview-title">
+          <div class="preview-head">
+            <div>
+              <h2 id="preview-title">Captions</h2>
+              <p id="preview-count"></p>
+            </div>
+            <div class="review-tabs" role="tablist" aria-label="Review panel">
+              <button id="review-tab-captions" class="review-tab" type="button" role="tab" aria-selected="true" aria-controls="review-captions-pane">Captions</button>
+              <button id="review-tab-karaoke" class="review-tab" type="button" role="tab" aria-selected="false" aria-controls="review-karaoke-pane">Custom Caption</button>
+            </div>
+          </div>
+          <div id="review-captions-pane" class="review-pane" role="tabpanel" aria-labelledby="review-tab-captions">
+            <div class="captions-toolbar">
+              <p class="review-instruction">Select a caption to edit its text or times. Click a timestamp to seek.</p>
+              <label class="review-search">
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
+                <span class="sr-only">Find a caption</span>
+                <input id="preview-search" type="search" placeholder="Find a caption">
+                <button id="clear-caption-search" type="button" aria-label="Clear search" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M7 17 17 7"/></svg></button>
+              </label>
+            </div>
+            <div class="table-wrap" tabindex="0" aria-label="Caption list">
+              <table>
+                <thead>
+                  <tr>
+                    <th class="cue-number" aria-hidden="true">#</th>
+                    <th>Start</th>
+                    <th>End</th>
+                    <th>Caption</th>
+                  </tr>
+                </thead>
+                <tbody id="preview-body"></tbody>
+              </table>
+              <p id="caption-empty" hidden>No captions match your search</p>
+            </div>
+          </div>
+          <div id="review-karaoke-pane" class="review-pane" role="tabpanel" aria-labelledby="review-tab-karaoke" hidden>
+            <div class="karaoke-studio pr-inspector">
+              <details class="pr-section" open>
+                <summary class="pr-section-summary">
+                  <span class="pr-chevron" aria-hidden="true">▾</span>
+                  <span>Templates</span>
+                </summary>
+                <div class="pr-section-body">
+                  <div class="pr-templates-toolbar">
+                    <span class="pr-muted-meta">Preview mode</span>
+                    <div id="karaoke-backdrop-toggle" class="karaoke-backdrop-toggle" role="group" aria-label="Preview backdrop">
+                      <button type="button" data-backdrop="video" aria-pressed="true">Over video</button>
+                      <button type="button" data-backdrop="background" aria-pressed="false">Export BG</button>
+                    </div>
+                  </div>
+                  <div id="karaoke-template-grid" class="karaoke-template-grid" aria-label="TikTok caption templates"></div>
+                </div>
+              </details>
+
+              <details class="pr-section" open>
+                <summary class="pr-section-summary">
+                  <span class="pr-chevron" aria-hidden="true">▾</span>
+                  <span>Transform</span>
+                </summary>
+                <div class="pr-section-body">
+                  <div class="pr-prop-row">
+                    <span class="pr-prop-label">Position</span>
+                    <div class="pr-xy-pair">
+                      <label class="pr-num-wrap">
+                        <input id="karaoke-position-x" class="pr-num" type="number" min="10" max="90" step="1" value="50" aria-label="Position X percent">
+                        <span class="pr-unit">% X</span>
+                      </label>
+                      <label class="pr-num-wrap">
+                        <input id="karaoke-position-y" class="pr-num" type="number" min="12" max="92" step="1" value="74" aria-label="Position Y percent">
+                        <span class="pr-unit">% Y</span>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="pr-prop-row">
+                    <label class="pr-prop-label" for="karaoke-animation">Animation</label>
+                    <select id="karaoke-animation" class="pr-select"></select>
+                  </div>
+                  <div id="karaoke-pop-scale-row" class="pr-slider-block" hidden>
+                    <div class="pr-slider-head">
+                      <label for="karaoke-pop-scale">Pop Scale</label>
+                      <span class="pr-blue-val"><span id="karaoke-pop-scale-value">120</span><span class="pr-unit">%</span></span>
+                    </div>
+                    <input id="karaoke-pop-scale" class="pr-slider" type="range" min="100" max="150" step="2" value="120">
+                  </div>
+                </div>
+              </details>
+
+              <details class="pr-section" open>
+                <summary class="pr-section-summary">
+                  <span class="pr-chevron" aria-hidden="true">▾</span>
+                  <span>Text</span>
+                </summary>
+                <div class="pr-section-body">
+                  <div class="pr-font-stack">
+                    <div class="pr-font-search-row">
+                      <input id="karaoke-font-search" class="pr-search" type="search" placeholder="Search installed PC fonts…" aria-label="Search installed PC fonts">
+                      <span id="karaoke-font-count" class="pr-muted-meta">PC fonts</span>
+                    </div>
+                    <select id="karaoke-font" class="pr-select pr-select-full" aria-label="Font family"></select>
+                  </div>
+
+                  <div class="pr-toolbar-row">
+                    <div class="pr-icon-group" role="group" aria-label="Faux styles">
+                      <button type="button" id="karaoke-bold" class="pr-icon-btn" aria-pressed="true" title="Faux Bold" aria-label="Faux Bold"><span class="pr-glyph-b" aria-hidden="true">T</span></button>
+                      <button type="button" id="karaoke-italic" class="pr-icon-btn" aria-pressed="false" title="Faux Italic" aria-label="Faux Italic"><span class="pr-glyph-i" aria-hidden="true">T</span></button>
+                      <button type="button" id="karaoke-uppercase" class="pr-icon-btn" aria-pressed="false" title="All Caps" aria-label="All Caps"><span class="pr-glyph-caps" aria-hidden="true">TT</span></button>
+                      <button type="button" id="karaoke-underline" class="pr-icon-btn" aria-pressed="false" title="Underline" aria-label="Underline"><span class="pr-glyph-u" aria-hidden="true">T</span></button>
+                    </div>
+                    <div id="karaoke-align-group" class="pr-icon-group" role="group" aria-label="Text alignment">
+                      <button type="button" class="pr-icon-btn" data-align="left" aria-pressed="false" title="Left align" aria-label="Left align">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M2 6.5h8M2 9.5h11M2 12.5h7"/></svg>
+                      </button>
+                      <button type="button" class="pr-icon-btn" data-align="center" aria-pressed="true" title="Center align" aria-label="Center align">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M4 6.5h8M2.5 9.5h11M4.5 12.5h7"/></svg>
+                      </button>
+                      <button type="button" class="pr-icon-btn" data-align="right" aria-pressed="false" title="Right align" aria-label="Right align">
+                        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M6 6.5h8M3 9.5h11M7 12.5h7"/></svg>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="pr-slider-block">
+                    <div class="pr-slider-head">
+                      <label for="karaoke-font-size">Font Size</label>
+                      <span id="karaoke-font-size-value" class="pr-blue-val">72</span>
+                    </div>
+                    <input id="karaoke-font-size" class="pr-slider" type="range" min="28" max="140" step="1" value="72">
+                  </div>
+
+                  <div class="pr-metric-row">
+                    <span class="pr-metric-icon" title="Tracking (Letter spacing)" aria-hidden="true">VA</span>
+                    <input id="karaoke-letter-spacing" class="pr-slider" type="range" min="-5" max="30" step="1" value="0" aria-label="Tracking">
+                    <span id="karaoke-letter-spacing-value" class="pr-blue-val">0</span>
+                  </div>
+                </div>
+              </details>
+
+              <details class="pr-section" open>
+                <summary class="pr-section-summary">
+                  <span class="pr-chevron" aria-hidden="true">▾</span>
+                  <span>Appearance</span>
+                </summary>
+                <div class="pr-section-body pr-appearance-body">
+                  <!-- Fill -->
+                  <div class="pr-appear-group">
+                    <div class="pr-appear-title">Fill</div>
+                    <div class="pr-swatch-row">
+                      <label class="pr-swatch-item">
+                        <input id="karaoke-base-color" class="pr-swatch" type="color" value="#FFFFFF" aria-label="Base fill color">
+                        <span>Base</span>
+                      </label>
+                      <label class="pr-swatch-item">
+                        <input id="karaoke-highlight-color" class="pr-swatch" type="color" value="#39FF14" aria-label="Active highlight color">
+                        <span>Active</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <!-- Highlight Pill (editable element parameters for highlight-box templates) -->
+                  <div id="karaoke-box-color-row" class="pr-appear-group" hidden>
+                    <div class="pr-appear-title">Highlight Pill</div>
+                    <div class="pr-appear-inline">
+                      <input id="karaoke-box-color" class="pr-swatch" type="color" value="#7C3AED" aria-label="Highlight pill color">
+                      <span class="pr-muted-meta">Active word box</span>
+                    </div>
+                    <div class="pr-bg-sliders">
+                      <div class="pr-icon-slider">
+                        <span class="pr-mini-icon pr-checker-icon" title="Pill opacity" aria-hidden="true"></span>
+                        <input id="karaoke-box-opacity" class="pr-slider" type="range" min="0" max="100" step="1" value="100" aria-label="Highlight pill opacity">
+                        <span id="karaoke-box-opacity-value" class="pr-blue-val">100</span>
+                      </div>
+                      <div class="pr-icon-slider">
+                        <span class="pr-mini-label" title="Horizontal padding">Pad X</span>
+                        <input id="karaoke-box-pad-x" class="pr-slider" type="range" min="0" max="48" step="1" value="16" aria-label="Highlight pill horizontal padding">
+                        <span id="karaoke-box-pad-x-value" class="pr-blue-val">16</span>
+                      </div>
+                      <div class="pr-icon-slider">
+                        <span class="pr-mini-label" title="Vertical padding">Pad Y</span>
+                        <input id="karaoke-box-pad-y" class="pr-slider" type="range" min="0" max="40" step="1" value="12" aria-label="Highlight pill vertical padding">
+                        <span id="karaoke-box-pad-y-value" class="pr-blue-val">12</span>
+                      </div>
+                      <div class="pr-icon-slider">
+                        <svg class="pr-mini-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13V8a5 5 0 0 1 5-5h5"/></svg>
+                        <input id="karaoke-box-radius" class="pr-slider" type="range" min="0" max="40" step="1" value="16" aria-label="Highlight pill corner radius">
+                        <span id="karaoke-box-radius-value" class="pr-blue-val">16</span>
+                      </div>
+                      <div class="pr-icon-slider">
+                        <span class="pr-mini-label" title="Horizontal offset">Off X</span>
+                        <input id="karaoke-box-offset-x" class="pr-slider" type="range" min="-30" max="30" step="1" value="0" aria-label="Highlight pill horizontal offset">
+                        <span id="karaoke-box-offset-x-value" class="pr-blue-val">0</span>
+                      </div>
+                      <div class="pr-icon-slider">
+                        <span class="pr-mini-label" title="Vertical offset">Off Y</span>
+                        <input id="karaoke-box-offset-y" class="pr-slider" type="range" min="-30" max="30" step="1" value="0" aria-label="Highlight pill vertical offset">
+                        <span id="karaoke-box-offset-y-value" class="pr-blue-val">0</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Stroke -->
+                  <div class="pr-appear-group">
+                    <div class="pr-appear-title">Stroke</div>
+                    <div class="pr-appear-inline">
+                      <input id="karaoke-stroke-enabled" class="pr-check" type="checkbox" checked aria-label="Enable stroke">
+                      <input id="karaoke-outline-color" class="pr-swatch" type="color" value="#000000" aria-label="Stroke color">
+                      <input id="karaoke-outline-width" class="pr-slider" type="range" min="0" max="14" step="1" value="6" aria-label="Stroke width">
+                      <span class="pr-blue-val"><span id="karaoke-outline-width-value">6</span> <span class="pr-unit">px</span></span>
+                    </div>
+                  </div>
+
+                  <!-- Background (Text background box — Premiere 3-slider layout) -->
+                  <div class="pr-appear-group">
+                    <div class="pr-appear-title">Background</div>
+                    <div class="pr-appear-inline">
+                      <input id="karaoke-text-bg-enabled" class="pr-check" type="checkbox" aria-label="Enable text background">
+                      <input id="karaoke-text-bg-color" class="pr-swatch" type="color" value="#000000" aria-label="Text background color">
+                    </div>
+                    <div id="karaoke-text-bg-controls" class="pr-bg-sliders" hidden>
+                      <div class="pr-icon-slider">
+                        <span class="pr-mini-icon pr-checker-icon" title="Opacity" aria-hidden="true"></span>
+                        <input id="karaoke-text-bg-opacity" class="pr-slider" type="range" min="0" max="100" step="1" value="70" aria-label="Background opacity">
+                        <span id="karaoke-text-bg-opacity-value" class="pr-blue-val">70</span>
+                      </div>
+                      <div class="pr-icon-slider">
+                        <svg class="pr-mini-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><rect x="5" y="5" width="6" height="6"/></svg>
+                        <input id="karaoke-text-bg-padding" class="pr-slider" type="range" min="4" max="48" step="1" value="18" aria-label="Background size">
+                        <span id="karaoke-text-bg-padding-value" class="pr-blue-val">18</span>
+                      </div>
+                      <div class="pr-icon-slider">
+                        <svg class="pr-mini-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13V8a5 5 0 0 1 5-5h5"/></svg>
+                        <input id="karaoke-text-bg-radius" class="pr-slider" type="range" min="0" max="40" step="1" value="12" aria-label="Background corner radius">
+                        <span id="karaoke-text-bg-radius-value" class="pr-blue-val">12</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Shadow -->
+                  <div class="pr-appear-group">
+                    <div class="pr-appear-title">Shadow</div>
+                    <div class="pr-appear-inline">
+                      <input id="karaoke-shadow-enabled" class="pr-check" type="checkbox" checked aria-label="Enable shadow">
+                      <input id="karaoke-shadow-color" class="pr-swatch" type="color" value="#000000" aria-label="Shadow color">
+                    </div>
+                    <div id="karaoke-shadow-controls" class="pr-bg-sliders">
+                      <div class="pr-icon-slider">
+                        <span class="pr-mini-icon pr-checker-icon" title="Shadow opacity" aria-hidden="true"></span>
+                        <input id="karaoke-shadow-opacity" class="pr-slider" type="range" min="0" max="100" step="1" value="60" aria-label="Shadow opacity">
+                        <span id="karaoke-shadow-opacity-value" class="pr-blue-val">60</span>
+                      </div>
+                      <div class="pr-icon-slider">
+                        <span class="pr-mini-label" title="Shadow distance">Dist</span>
+                        <input id="karaoke-shadow-depth" class="pr-slider" type="range" min="0" max="10" step="1" value="3" aria-label="Shadow distance">
+                        <span id="karaoke-shadow-depth-value" class="pr-blue-val">3</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <details class="pr-section" open>
+                <summary class="pr-section-summary">
+                  <span class="pr-chevron" aria-hidden="true">▾</span>
+                  <span>Export Background</span>
+                </summary>
+                <div class="pr-section-body">
+                  <div id="karaoke-bg-wheel"></div>
+                  <div class="pr-prop-row">
+                    <label class="pr-prop-label" for="karaoke-fps">Frame rate</label>
+                    <select id="karaoke-fps" class="pr-select">
+                      <option value="30">30 FPS</option>
+                      <option value="60">60 FPS</option>
+                    </select>
+                  </div>
+                  <div id="karaoke-audio-row" class="pr-prop-row">
+                    <label class="karaoke-checkbox"><input id="karaoke-include-audio" class="pr-check" type="checkbox"><span>Include source audio in MP4</span></label>
+                  </div>
+                </div>
+              </details>
+            </div>
+            <div class="karaoke-export-footer">
+              <div id="karaoke-export-progress-wrap" class="karaoke-export-progress-wrap" hidden>
+                <progress id="karaoke-export-progress" max="100" value="0"></progress>
+                <div class="karaoke-export-status-row">
+                  <span id="karaoke-export-status" role="status" aria-live="polite"></span>
+                  <button id="open-karaoke-folder" class="review-link" type="button" hidden>Show in folder</button>
+                </div>
+              </div>
+              <div class="karaoke-export-actions">
+                <button id="export-karaoke-mp4" class="primary" type="button" disabled>Export Custom Caption MP4</button>
+                <button id="export-karaoke-mp4-as" type="button" disabled>Save as…</button>
+                <button id="cancel-karaoke-mp4" class="ghost danger" type="button" hidden>Cancel</button>
+              </div>
+            </div>
+          </div>
+        </section>
       </div>
-      <footer class="review-status"><div class="review-facts"><span id="stat-validation" data-valid="true">No problems found</span><span><b id="stat-captions">0</b> captions</span><span><b id="stat-words">0</b> words matched</span><span>Created in <b id="file-duration">—</b> seconds</span><span id="overall-time-fact" hidden><span id="total-duration"></span><span id="file-duration-label"></span></span></div><div class="review-save-state"><span id="editor-status" role="status" aria-live="polite" data-state="saved">All changes saved</span><button id="reload-captions" class="review-link" type="button" hidden>Discard</button></div></footer>
-      <dialog id="review-confirm" aria-labelledby="review-confirm-title" aria-describedby="review-confirm-message"><h2 id="review-confirm-title"></h2><p id="review-confirm-message"></p><div class="review-dialog-actions"></div></dialog>
+      <footer class="review-status">
+        <div class="review-facts">
+          <span id="stat-validation" data-valid="true">No problems found</span>
+          <span><b id="stat-captions">0</b> captions</span>
+          <span><b id="stat-words">0</b> words matched</span>
+          <span>Created in <b id="file-duration">—</b> seconds</span>
+          <span id="overall-time-fact" hidden><span id="total-duration"></span><span id="file-duration-label"></span></span>
+        </div>
+        <div class="review-save-state">
+          <span id="editor-status" role="status" aria-live="polite" data-state="saved">All changes saved</span>
+          <button id="reload-captions" class="review-link" type="button" hidden>Discard</button>
+        </div>
+      </footer>
+      <dialog id="review-confirm" aria-labelledby="review-confirm-title" aria-describedby="review-confirm-message">
+        <h2 id="review-confirm-title"></h2>
+        <p id="review-confirm-message"></p>
+        <div class="review-dialog-actions"></div>
+      </dialog>
     </section>
 
     <section id="failed-view" class="view centered" hidden aria-labelledby="failed-title">
-      <div class="error-badge" aria-hidden="true"><span class="material-icon symbol-error icon-rose" aria-hidden="true"></span></div>
-      <p class="eyebrow error">COULDN'T FINISH</p>
-      <h1 id="failed-title">Something needs attention.</h1>
-      <p id="error-message"></p><p id="error-recovery" class="muted"></p>
-      <div class="actions"><button id="retry-job" class="primary" type="button">Try again</button><button id="back-ready" type="button">Choose another file</button></div>
-      <details class="log-panel"><summary>Technical details</summary><pre id="error-details"></pre></details>
+      <div class="failed-card">
+        <div class="error-badge" aria-hidden="true">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5m0 3.5v.1"/></svg>
+        </div>
+        <p class="eyebrow error">Caption generation stopped</p>
+        <h1 id="failed-title">Something needs attention.</h1>
+        <p id="error-message"></p>
+        <p id="error-recovery" class="muted"></p>
+        <div class="actions">
+          <button id="retry-job" class="primary" type="button">Try again</button>
+          <button id="back-ready" type="button">Choose another file</button>
+        </div>
+        <details class="log-panel">
+          <summary>Technical details</summary>
+          <pre id="error-details"></pre>
+        </details>
+      </div>
     </section>
   </main>
 
   <button id="settings-scrim" class="settings-scrim" type="button" tabindex="-1" aria-label="Close settings" hidden></button>
   <aside id="settings-panel" class="settings" role="dialog" aria-modal="true" hidden aria-labelledby="settings-title">
-    <header class="settings-head"><div><h2 id="settings-title">Settings</h2><p class="settings-intro">Shape how Caps turns speech into captions.</p></div><button id="settings-close" class="ghost icon-only" type="button" aria-label="Close settings" title="Close settings (Esc)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header>
+    <header class="settings-head">
+      <div>
+        <h2 id="settings-title">Settings</h2>
+        <p class="settings-intro">Shape how Caps turns speech into captions.</p>
+      </div>
+      <button id="settings-close" class="ghost icon-only" type="button" aria-label="Close settings" title="Close settings (Esc)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+    </header>
     <div class="settings-layout">
-      <nav class="settings-navigation" aria-label="Settings sections"><div role="tablist" aria-label="Settings" aria-orientation="vertical">
-        <button id="settings-general-tab" type="button" role="tab" aria-controls="settings-general" aria-selected="true" data-settings-page="general">General</button>
-        <button id="settings-model-tab" type="button" role="tab" aria-controls="settings-model-page" aria-selected="false" data-settings-page="model">Model</button>
-        <button id="open-timing" type="button" role="tab" aria-controls="timing-popup" aria-selected="false" data-settings-page="timing">Timing</button>
-        <button id="open-diagnostics" type="button" role="tab" aria-controls="diagnostics-popup" aria-selected="false" data-settings-page="diagnostics">Diagnostics</button>
-        <button id="settings-updates-tab" type="button" role="tab" aria-controls="settings-updates" aria-selected="false" data-settings-page="updates">Updates</button>
-        <button id="settings-legal-tab" type="button" role="tab" aria-controls="settings-legal" aria-selected="false" data-settings-page="legal">Legal</button>
-      </div></nav>
+      <nav class="settings-navigation" aria-label="Settings sections">
+        <div role="tablist" aria-label="Settings" aria-orientation="vertical">
+          <button id="settings-general-tab" type="button" role="tab" aria-controls="settings-general" aria-selected="true" data-settings-page="general">General</button>
+          <button id="settings-model-tab" type="button" role="tab" aria-controls="settings-model-page" aria-selected="false" data-settings-page="model">Model</button>
+          <button id="open-timing" type="button" role="tab" aria-controls="timing-popup" aria-selected="false" data-settings-page="timing">Timing</button>
+          <button id="open-diagnostics" type="button" role="tab" aria-controls="diagnostics-popup" aria-selected="false" data-settings-page="diagnostics">Diagnostics</button>
+          <button id="settings-updates-tab" type="button" role="tab" aria-controls="settings-updates" aria-selected="false" data-settings-page="updates">Updates</button>
+          <button id="settings-legal-tab" type="button" role="tab" aria-controls="settings-legal" aria-selected="false" data-settings-page="legal">Legal</button>
+        </div>
+      </nav>
       <div class="settings-scroll">
         <section id="settings-general" class="settings-page processing-settings" role="tabpanel" aria-labelledby="settings-general-tab" data-settings-pane="general">
           <div class="settings-page-heading"><h3 id="processing-settings-title" tabindex="-1">General</h3></div>
           <div class="settings-hardware" hidden><h4 class="sr-only">Detected hardware</h4><p id="hardware-summary" class="hardware-summary">Detecting hardware</p><p id="hardware-device-status" class="hardware-status sr-only" role="status">Detecting CUDA</p></div>
-          <div class="device-recommendation"><svg class="recommendation-icon ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/></svg><div><strong id="device-recommendation">Checking the best device for your captions…</strong><p id="device-recommendation-detail"></p></div><button id="use-automatic" type="button" hidden>Use Auto</button></div>
-          <div class="settings-fields"><div class="device-field settings-row">
-            <label for="setting-device" id="device-control-label">Run Caps on</label>
-            <select id="setting-device" hidden aria-hidden="true" tabindex="-1" aria-describedby="device-help"><option value="auto">Auto (recommended)</option><option value="cpu">CPU</option><option id="setting-cuda-option" value="cuda">GPU</option></select>
-            <div class="device-segments" role="radiogroup" aria-labelledby="device-control-label"><button type="button" role="radio" data-device="auto" aria-checked="true" aria-pressed="true">Auto (recommended)</button><button type="button" role="radio" data-device="cuda" aria-checked="false" aria-pressed="false">GPU</button><button type="button" role="radio" data-device="cpu" aria-checked="false" aria-pressed="false">CPU</button></div>
-            <p class="device-description">Auto prefers your GPU with CPU fallback. GPU uses NVIDIA. CPU takes longer.</p>
-            <small id="device-help" class="field-help" role="status" hidden></small></div>
-            <label id="device-index-field" class="settings-row gpu-choice" hidden><span><strong id="device-index-label">GPU to use</strong><small>Pick which GPU Caps should run on.</small></span><select id="setting-device-index" aria-describedby="device-help"><option value="0">Detecting GPUs</option></select></label>
+          <div class="device-recommendation">
+            <svg class="recommendation-icon ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m7 12 3 3 7-7"/></svg>
+            <div>
+              <strong id="device-recommendation">Checking the best device for your captions…</strong>
+              <p id="device-recommendation-detail"></p>
+            </div>
+            <button id="use-automatic" type="button" hidden>Use Auto</button>
           </div>
-
+          <div class="settings-fields">
+            <div class="device-field settings-row">
+              <label for="setting-device" id="device-control-label">Run Caps on</label>
+              <select id="setting-device" hidden aria-hidden="true" tabindex="-1" aria-describedby="device-help"><option value="auto">Auto (recommended)</option><option value="cpu">CPU</option><option id="setting-cuda-option" value="cuda">GPU</option></select>
+              <div class="device-segments" role="radiogroup" aria-labelledby="device-control-label">
+                <button type="button" role="radio" data-device="auto" aria-checked="true" aria-pressed="true">Auto (recommended)</button>
+                <button type="button" role="radio" data-device="cuda" aria-checked="false" aria-pressed="false">GPU</button>
+                <button type="button" role="radio" data-device="cpu" aria-checked="false" aria-pressed="false">CPU</button>
+              </div>
+              <p class="device-description">Auto prefers your GPU with CPU fallback. GPU uses NVIDIA. CPU takes longer.</p>
+              <small id="device-help" class="field-help" role="status" hidden></small>
+            </div>
+            <label id="device-index-field" class="settings-row gpu-choice" hidden>
+              <span><strong id="device-index-label">GPU to use</strong><small>Pick which GPU Caps should run on.</small></span>
+              <select id="setting-device-index" aria-describedby="device-help"><option value="0">Detecting GPUs</option></select>
+            </label>
+          </div>
         </section>
+
         <section id="settings-model-page" class="settings-page model-settings" role="tabpanel" aria-labelledby="settings-model-tab" data-settings-pane="model" hidden>
-          <div class="settings-page-heading"><h3 id="model-settings-title" tabindex="-1">Speech model</h3><p>Pick the model that listens to your audio. Bigger models are more accurate but need more from your computer.</p></div>
+          <div class="settings-page-heading">
+            <h3 id="model-settings-title" tabindex="-1">Speech model</h3>
+            <p>Pick the model that listens to your audio. Bigger models are more accurate but need more from your computer.</p>
+          </div>
           <select id="setting-model" hidden aria-hidden="true" tabindex="-1"><option value="none">None</option><option value="large-v3-turbo">Large v3 Turbo</option><option value="small">Small</option></select>
-          <p id="model-selection-status" hidden>No model selected. Download a model to start transcribing.</p><fieldset class="model-options"><legend class="sr-only">WhisperX transcription model</legend><div id="model-cards" class="model-cards"></div></fieldset>
+          <p id="model-selection-status" hidden>No model selected. Download a model to start transcribing.</p>
+          <fieldset class="model-options">
+            <legend class="sr-only">WhisperX transcription model</legend>
+            <div id="model-cards" class="model-cards"></div>
+          </fieldset>
           <p class="settings-estimate-note">GPU memory and RAM are recommendations, not measured requirements. RAM follows the device you chose in General.</p>
         </section>
+
         <section id="timing-popup" class="settings-page" role="tabpanel" aria-labelledby="open-timing" data-settings-pane="timing" hidden>
-          <div class="settings-page-heading"><h3 tabindex="-1">Caption timing</h3><p>Keep short captions readable while preserving word-aligned timestamps.</p></div>
-          <div class="timing-preview" aria-label="Example caption timing"><span>Caption preview</span><p>Your story starts here.</p><div><span>00:00:01,200</span><span>00:00:02,800</span></div></div>
-          <div class="number-grid"><label for="timing-min">Minimum caption duration <input id="timing-min" type="number" min="1" max="10000"><span>Milliseconds. Shorter captions are extended when timing allows.</span></label><label for="timing-bridge">Maximum word gap <input id="timing-bridge" type="number" min="0" max="5000"><span>Milliseconds. Larger gaps start a new caption.</span></label></div>
+          <div class="settings-page-heading">
+            <h3 tabindex="-1">Caption timing</h3>
+            <p>Keep short captions readable while preserving word-aligned timestamps.</p>
+          </div>
+          <div class="timing-preview" aria-label="Example caption timing">
+            <span>Caption preview</span>
+            <p>Your story starts here.</p>
+            <div><span>00:00:01,200</span><span>00:00:02,800</span></div>
+          </div>
+          <div class="number-grid">
+            <label for="timing-min">Minimum caption duration <input id="timing-min" type="number" min="1" max="10000"><span>Milliseconds. Shorter captions are extended when timing allows.</span></label>
+            <label for="timing-bridge">Maximum word gap <input id="timing-bridge" type="number" min="0" max="5000"><span>Milliseconds. Larger gaps start a new caption.</span></label>
+          </div>
         </section>
+
         <section id="settings-updates" class="settings-page" role="tabpanel" aria-labelledby="settings-updates-tab" data-settings-pane="updates" hidden>
-          <div class="settings-page-heading"><h3 tabindex="-1">App updates</h3><p>Keep Caps up to date without downloading your speech models again.</p></div>
+          <div class="settings-page-heading">
+            <h3 tabindex="-1">App updates</h3>
+            <p>Keep Caps up to date without downloading your speech models again.</p>
+          </div>
           <p id="app-update-version">Caps</p>
           <label class="auto-update-option"><input id="automatic-updates" type="checkbox" checked aria-describedby="automatic-updates-help"><span>Automatic updates</span></label>
           <p id="automatic-updates-help">Check GitHub at startup and every six hours, download compatible updates, and install when you close Caps. Changes to this switch save immediately.</p>
-          <div class="app-update-actions"><button id="check-app-update" type="button">Check for updates</button><progress id="app-update-progress" max="100" value="0" aria-label="App update download" hidden></progress></div>
+          <div class="app-update-actions">
+            <button id="check-app-update" type="button">Check for updates</button>
+            <progress id="app-update-progress" max="100" value="0" aria-label="App update download" hidden></progress>
+          </div>
           <p id="app-update-status" role="status" aria-live="polite">Checking update settings…</p>
           <p class="app-update-note">Caption jobs and unsaved edits keep their normal exit protection. Some releases need the full installer. You can keep using Caps offline.</p>
         </section>
+
         <section id="settings-legal" class="settings-page" role="tabpanel" aria-labelledby="settings-legal-tab" data-settings-pane="legal" hidden>
-          <div class="settings-page-heading"><h3 tabindex="-1">Legal &amp; privacy</h3><p>Read the policies and licenses included with this version. Available offline.</p></div>
+          <div class="settings-page-heading">
+            <h3 tabindex="-1">Legal &amp; privacy</h3>
+            <p>Read the policies and licenses included with this version. Available offline.</p>
+          </div>
           <label class="legal-document-choice" for="legal-document">Document</label>
-          <select id="legal-document"><option value="privacy">Privacy Policy</option><option value="terms">Terms of Service (ToS)</option><option value="eula">End-User License Agreement (EULA)</option><option value="disclaimer">Disclaimer &amp; Liability</option><option value="license">MIT License</option><option value="notices">Third-party notices</option></select>
+          <select id="legal-document">
+            <option value="privacy">Privacy Policy</option>
+            <option value="terms">Terms of Service (ToS)</option>
+            <option value="eula">End-User License Agreement (EULA)</option>
+            <option value="disclaimer">Disclaimer &amp; Liability</option>
+            <option value="license">MIT License</option>
+            <option value="notices">Third-party notices</option>
+          </select>
           <article id="legal-document-content" class="legal-document-content" tabindex="0" aria-label="Selected legal document" aria-busy="true"></article>
           <p id="legal-document-status" role="status"></p>
         </section>
+
         <section id="diagnostics-popup" class="settings-page" role="tabpanel" aria-labelledby="open-diagnostics" data-settings-pane="diagnostics" hidden>
-          <div class="settings-page-heading"><h3 tabindex="-1">Environment diagnostics</h3><p>Check the local tools used to transcribe, align, and export captions.</p></div>
-          <div class="diagnostics-actions"><button id="refresh-diagnostics" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 14 6M4 12a8 8 0 0 0 14 6"/></svg><span class="button-label">Refresh diagnostics</span></button><button id="copy-diagnostics" type="button">Copy diagnostics</button><span id="copy-diagnostics-status" role="status"></span></div>
-          <dl id="diagnostics"><div><dt>WhisperX</dt><dd id="diag-whisperx">Checking</dd></div><div><dt>Model</dt><dd id="diag-model">Checking</dd></div><div><dt>CUDA</dt><dd id="diag-cuda">Checking</dd></div><div><dt>Runtime</dt><dd id="diag-runtime">Checking</dd></div></dl><dl id="download-diagnostics"><div><dt>Downloads</dt><dd id="diag-downloads">No downloads</dd></div></dl>
+          <div class="settings-page-heading">
+            <h3 tabindex="-1">Environment diagnostics</h3>
+            <p>Check the local tools used to transcribe, align, and export captions.</p>
+          </div>
+          <div class="diagnostics-actions">
+            <button id="refresh-diagnostics" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 14 6M4 12a8 8 0 0 0 14 6"/></svg><span class="button-label">Refresh diagnostics</span></button>
+            <button id="copy-diagnostics" type="button">Copy diagnostics</button>
+            <span id="copy-diagnostics-status" role="status"></span>
+          </div>
+          <dl id="diagnostics">
+            <div><dt>WhisperX</dt><dd id="diag-whisperx">Checking</dd></div>
+            <div><dt>Model</dt><dd id="diag-model">Checking</dd></div>
+            <div><dt>CUDA</dt><dd id="diag-cuda">Checking</dd></div>
+            <div><dt>Runtime</dt><dd id="diag-runtime">Checking</dd></div>
+          </dl>
+          <dl id="download-diagnostics">
+            <div><dt>Downloads</dt><dd id="diag-downloads">No downloads</dd></div>
+          </dl>
         </section>
       </div>
     </div>
-    <footer class="settings-footer"><div class="settings-footer-left"><p id="settings-status" role="status" aria-live="polite"></p><button id="restore-settings" class="ghost" type="button"><span class="button-label">Restore defaults</span></button></div><div class="settings-actions"><button id="save-settings" class="primary" type="button"><span class="button-label">Save settings</span></button></div></footer>
+    <footer class="settings-footer">
+      <div class="settings-footer-left">
+        <p id="settings-status" role="status" aria-live="polite"></p>
+        <button id="restore-settings" class="ghost" type="button"><span class="button-label">Restore defaults</span></button>
+      </div>
+      <div class="settings-actions">
+        <button id="save-settings" class="primary" type="button"><span class="button-label">Save settings</span></button>
+      </div>
+    </footer>
   </aside>
-  <dialog id="model-delete-dialog" aria-labelledby="delete-dialog-title"><h2 id="delete-dialog-title" data-model-name></h2><p data-model-size></p><p>This will remove the model files from disk. You can download it again later.</p><div class="actions"><button type="button" data-dismiss>Cancel</button><button type="button" class="danger" data-confirm>Delete model</button></div></dialog>
+
+  <dialog id="model-delete-dialog" aria-labelledby="delete-dialog-title">
+    <h2 id="delete-dialog-title" data-model-name></h2>
+    <p data-model-size></p>
+    <p>This will remove the model files from disk. You can download it again later.</p>
+    <div class="actions">
+      <button type="button" data-dismiss>Cancel</button>
+      <button type="button" class="danger" data-confirm>Delete model</button>
+    </div>
+  </dialog>
+
   <div id="app-toast" class="toast" role="status" aria-live="polite" hidden></div>
-  <template id="model-card-template"><article class="model-choice">
-    <div class="model-card-header"><input type="radio" name="transcription-model"><label class="model-name" data-name></label><span data-descriptor class="model-descriptor"></span><div class="model-actions"><span class="model-choice-status"></span><button type="button" data-install>Download</button><button type="button" data-retry hidden>Retry</button></div></div>
-    <div class="model-card-footer"><dl class="model-description model-specs"><div><dt>Download size</dt><dd data-size></dd></div><div><dt>GPU memory</dt><dd data-vram></dd></div><div><dt>RAM</dt><dd data-ram></dd></div></dl><p class="model-advisory" data-advisory hidden></p><span class="model-compatibility" hidden></span><span data-error hidden></span><div class="model-transfer" data-transfer hidden><div class="transfer-metrics"><progress role="progressbar" max="100" value="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></progress><span data-bytes hidden></span><span data-rate></span></div><button type="button" data-cancel aria-label="Cancel download"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div></div>
-    <div class="model-management"><button type="button" data-use>Use this model</button><span class="model-selected-check" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>In use</span><button type="button" class="ghost model-delete" data-delete hidden aria-label="Delete model"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg><span>Remove</span></button></div>
-  </article></template>
+
+  <template id="model-card-template">
+    <article class="model-choice">
+      <div class="model-card-header">
+        <input type="radio" name="transcription-model">
+        <label class="model-name" data-name></label>
+        <span data-descriptor class="model-descriptor"></span>
+        <div class="model-actions">
+          <span class="model-choice-status"></span>
+          <button type="button" data-install>Download</button>
+          <button type="button" data-retry hidden>Retry</button>
+        </div>
+      </div>
+      <div class="model-card-footer">
+        <dl class="model-description model-specs">
+          <div><dt>Download size</dt><dd data-size></dd></div>
+          <div><dt>GPU memory</dt><dd data-vram></dd></div>
+          <div><dt>RAM</dt><dd data-ram></dd></div>
+        </dl>
+        <p class="model-advisory" data-advisory hidden></p>
+        <span class="model-compatibility" hidden></span>
+        <span data-error hidden></span>
+        <div class="model-transfer" data-transfer hidden>
+          <div class="transfer-metrics">
+            <progress role="progressbar" max="100" value="0" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></progress>
+            <span data-bytes hidden></span>
+            <span data-rate></span>
+          </div>
+          <button type="button" data-cancel aria-label="Cancel download"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+        </div>
+      </div>
+      <div class="model-management">
+        <button type="button" data-use>Use this model</button>
+        <span class="model-selected-check" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></svg>In use</span>
+        <button type="button" class="ghost model-delete" data-delete hidden aria-label="Delete model"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></svg><span>Remove</span></button>
+      </div>
+    </article>
+  </template>
+
   <p id="model-download-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
-  <template id="ui-icon-templates"><svg data-ui-icon="warning" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 2 21h20Z"/><path d="M12 9v5m0 3v.1"/></svg><svg data-ui-icon="gear" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 3 .6 2.1-1.8 1-2.1-.5-2 3.4 1.5 1.6v2L3.7 14l2 3.4 2.1-.5 1.8 1L10.2 20h3.6l.6-2.1 1.8-1 2.1.5 2-3.4-1.5-1.4v-2l1.5-1.6-2-3.4-2.1.5-1.8-1L13.8 3Z"/><circle cx="12" cy="11.5" r="3"/></svg><svg data-ui-icon="upload" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5"/></svg><svg data-ui-icon="folder" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 8V5h6l2 2h10v3M3 8h18l-3 12H3Z"/></svg><svg data-ui-icon="video" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="14" height="16" rx="2"/><path d="m17 9 4-2v10l-4-2M7 8h6"/></svg><svg data-ui-icon="audio" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18V6l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="16" rx="3" ry="2"/></svg><svg data-ui-icon="file" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H5v18h14V8Zm0 0v5h5M8 13h8m-8 4h6"/></svg><svg data-ui-icon="arrow" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h16m-6-6 6 6-6 6"/></svg><svg data-ui-icon="info" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.1"/></svg><svg data-ui-icon="check" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg><svg data-ui-icon="chevron" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7"/></svg><svg data-ui-icon="close" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M6 18 18 6"/></svg><svg data-ui-icon="refresh" class="ui-icon " viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 14 6M4 12a8 8 0 0 0 14 6"/></svg></template>
+
+  <template id="ui-icon-templates">
+    <svg data-ui-icon="warning" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3 2 21h20Z"/><path d="M12 9v5m0 3v.1"/></svg>
+    <svg data-ui-icon="gear" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 3 .6 2.1-1.8 1-2.1-.5-2 3.4 1.5 1.6v2L3.7 14l2 3.4 2.1-.5 1.8 1L10.2 20h3.6l.6-2.1 1.8-1 2.1.5 2-3.4-1.5-1.4v-2l1.5-1.6-2-3.4-2.1.5-1.8-1L13.8 3Z"/><circle cx="12" cy="11.5" r="3"/></svg>
+    <svg data-ui-icon="upload" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 16V4m-4 4 4-4 4 4M4 15v5h16v-5"/></svg>
+    <svg data-ui-icon="folder" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 8V5h6l2 2h10v3M3 8h18l-3 12H3Z"/></svg>
+    <svg data-ui-icon="video" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="14" height="16" rx="2"/><path d="m17 9 4-2v10l-4-2M7 8h6"/></svg>
+    <svg data-ui-icon="audio" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 18V6l11-2v12M9 9l11-2"/><ellipse cx="6" cy="18" rx="3" ry="2"/><ellipse cx="17" cy="16" rx="3" ry="2"/></svg>
+    <svg data-ui-icon="file" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M14 3H5v18h14V8Zm0 0v5h5M8 13h8m-8 4h6"/></svg>
+    <svg data-ui-icon="arrow" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+    <svg data-ui-icon="info" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-10v.1"/></svg>
+    <svg data-ui-icon="check" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m5 12 4 4L19 6"/></svg>
+    <svg data-ui-icon="chevron" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m9 5 7 7-7 7"/></svg>
+    <svg data-ui-icon="close" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m6 6 12 12M6 18 18 6"/></svg>
+    <svg data-ui-icon="refresh" class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 7v5h-5M4 17v-5h5M6 6a8 8 0 0 1 14 6M4 12a8 8 0 0 0 14 6"/></svg>
+  </template>
+
   <script type="module" src="app.js"></script>
 </body>
 </html>

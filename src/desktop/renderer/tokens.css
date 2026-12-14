@@ -1,51 +1,127 @@
-/* Shared Caps palette. Legacy aliases keep the other workspaces compatible. */
+/* Unified Caps design tokens — Post-Production Graphite + Studio Blurple (#7289DA).
+   Single source of truth across Ready, Processing, Review, Settings, and Dialogs. */
 :root {
   color-scheme: dark;
-  font-family: Inter, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+  font-family: var(--font-sans);
   font-size: 14px;
-  --bg: #131316;
-  --surface: #1B1B1F;
-  --surface-sunken: #16161A;
-  --bar: #18181C;
-  --line: #2C2C32;
-  --line-strong: #3A3A42;
-  --text: #ECECEF;
-  --muted: #A0A0AA;
-  --accent: #9D8CFF;
-  --accent-tint: #1D1B2B;
-  --accent-line: #34314A;
-  --accent-text: #C9BFFF;
-  --on-accent: #15131F;
-  --success: #6FCF97;
-  --warning: #E8B64A;
-  --disabled-text: #8A8A94;
-  --segment-active: #2B2A3A;
-  --frame-bg: #0F0F12;
-  --sample-text: #FFFFFF;
-  --danger: #FFB4B4;
-  --scrim: rgb(0 0 0 / 60%);
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23A0A0AA' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
-  --radius-control: 10px;
-  --radius-card: 12px;
-  --radius-panel: 14px;
-  --surface-raised: var(--surface);
+
+  /* Core neutral studio surfaces (95% neutral, zero violet) */
+  --bg: #111214;
+  --surface: #181A1D;
+  --surface-raised: #202327;
+  --surface-sunken: #0B0C0E;
+  --bar: #15171A;
+  --line: #272A30;
+  --line-strong: #363B44;
+
+  /* Ink hierarchy */
+  --text: #F2F4F7;
+  --muted: #9CA3AF;
+  --subtle: #6B7280;
+
+  /* Single studio accent — Blurple (#7289DA) */
+  --accent: #7289DA;
+  --accent-hover: #8397E0;
+  --accent-tint: #1B2036;
+  --accent-line: #344173;
+  --accent-text: #9BAFF2;
+  --on-accent: #0A0D16;
+
+  /* Semantic status */
+  --success: #4ADE80;
+  --success-tint: #112419;
+  --success-line: #1E462E;
+  --warning: #F59E0B;
+  --warning-tint: #261D0D;
+  --warning-line: #4C3815;
+  --danger: #F87171;
+  --danger-tint: #281416;
+  --danger-line: #522428;
+
+  /* Overlays & controls */
+  --scrim: rgb(0 0 0 / 68%);
+  --hover-overlay: rgb(255 255 255 / 6%);
+  --pressed-overlay: rgb(255 255 255 / 3%);
+  --segment-active: #242830;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%239CA3AF' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+
+  /* Spacing scale */
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 20px;
+  --s-6: 24px;
+  --s-8: 32px;
+
+  /* Typography scale */
+  --t-title: 24px;
+  --t-section: 16px;
+  --t-cue: 15px;
+  --t-body: 14px;
+  --t-meta: 13px;
+  --t-mono: 13px;
+
+  /* Studio Sharp radii */
+  --r-control: 6px;
+  --r-panel: 10px;
+  --r-dialog: 12px;
+
+  /* Electron window chrome */
+  --chrome-height: 46px;
+  --chrome-control-width: 44px;
+  --chrome-native-controls-width: 138px;
+  --chrome-icon-size: 16px;
+
+  /* Motion */
+  --motion-fast: 120ms;
+  --motion-normal: 160ms;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Review tooltip tokens used by review-screen.js */
+  --r-2: 8px;
+  --r-tip-gap: 10px;
+
+  /* Semantic aliases */
+  --bg-canvas: var(--bg);
+  --bg-surface: var(--surface);
+  --bg-elevated: var(--surface-raised);
+  --bg-sunken: var(--surface-sunken);
+  --bg-bar: var(--bar);
+  --ink: var(--text);
+  --ink-muted: var(--muted);
+  --ink-subtle: var(--subtle);
+  --disabled-text: var(--subtle);
   --surface-hover: var(--segment-active);
-  --subtle: var(--muted);
   --inverse: var(--on-accent);
   --accent-strong: var(--accent);
   --accent-control: var(--accent);
   --accent-muted: var(--accent-line);
   --accent-soft: var(--accent-tint);
   --focus: var(--accent);
-  --radius-sm: var(--radius-control);
-  --radius-md: var(--radius-card);
-  --radius-lg: var(--radius-panel);
+  --frame-bg: var(--surface-sunken);
+  --sample-text: #FFFFFF;
+  --radius-control: var(--r-control);
+  --radius-card: var(--r-panel);
+  --radius-panel: var(--r-dialog);
+  --radius-sm: var(--r-control);
+  --radius-md: var(--r-panel);
+  --radius-lg: var(--r-dialog);
+
   color: var(--text);
   background: var(--bg);
 }
 
-button:focus-visible, input:focus-visible, select:focus-visible,
-summary:focus-visible, a:focus-visible {
-  outline: 2px solid var(--accent);
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+a:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }

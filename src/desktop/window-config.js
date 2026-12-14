@@ -21,7 +21,7 @@ export function createWindowOptions(preloadPath) {
     title: 'Caps',
     titleBarStyle: 'hidden',
     // Let each screen's title-bar surface continue behind the native controls.
-    titleBarOverlay: { color: '#00000000', symbolColor: '#ECECEF', height: 64 },
+    titleBarOverlay: { color: '#00000000', symbolColor: '#F2F4F7', height: 46 },
     webPreferences: { preload: preloadPath, ...SECURITY_WEB_PREFERENCES }
   };
 }

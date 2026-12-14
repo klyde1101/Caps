@@ -1,5 +1,6 @@
 import { extname, isAbsolute } from 'node:path';
 import { CAPTION_LAYOUTS, CAPTION_FONT_SIZES, CAPTION_FONTS } from '../captions/layout.js';
+import { validateKaraokeStyle } from '../karaoke/templates.js';
 import { isSupportedModel, NO_MODEL } from '../model-catalog.js';
 
 export const IPC_CHANNELS = Object.freeze({
@@ -14,6 +15,13 @@ export const IPC_CHANNELS = Object.freeze({
   START_JOB: 'caps:start-job', CHECK_BATCH: 'caps:check-batch', START_BATCH: 'caps:start-batch', CANCEL_JOB: 'caps:cancel-job', JOB_PROGRESS: 'caps:job-progress', JOB_LOG: 'caps:job-log',
   START_QUEUE: 'caps:start-queue', ADD_QUEUE: 'caps:add-queue', MOVE_QUEUE: 'caps:move-queue', QUEUE_CHANGED: 'caps:queue-changed',
   GET_PREVIEW: 'caps:get-preview',
+  OPEN_SRT: 'caps:open-srt',
+  GET_KARAOKE_TIMELINE: 'caps:get-karaoke-timeline',
+  EXPORT_KARAOKE_MP4: 'caps:export-karaoke-mp4',
+  CANCEL_KARAOKE_EXPORT: 'caps:cancel-karaoke-export',
+  KARAOKE_EXPORT_PROGRESS: 'caps:karaoke-export-progress',
+  SELECT_KARAOKE_OUTPUT: 'caps:select-karaoke-output',
+  LIST_SYSTEM_FONTS: 'caps:list-system-fonts',
   SAVE_CAPTIONS: 'caps:save-captions',
   GET_DIAGNOSTICS: 'caps:get-diagnostics', GET_SETTINGS: 'caps:get-settings', SAVE_SETTINGS: 'caps:save-settings',
   OPEN_OUTPUT_FOLDER: 'caps:open-output-folder', COPY_TEXT: 'caps:copy-text'
@@ -27,8 +35,8 @@ const MODES = new Set(['social-media']);
 const DEVICES = new Set(['auto', 'cpu', 'cuda', 'xpu', 'mps']);
 const COMPUTE_TYPES = new Set(['default', 'float16', 'float32', 'int8']);
 const OUTPUT_BEHAVIORS = new Set(['beside-input', 'choose']);
-const START_FIELDS = new Set(['inputPath', 'outputPath', 'overwrite', 'mode', 'language', 'model', 'whisperxPath', 'device', 'deviceIndex', 'computeType', 'grouping']);
-const SETTINGS_FIELDS = new Set(['mode', 'orientation', 'fontSize', 'fontFamily', 'language', 'model', 'whisperxPath', 'device', 'deviceIndex', 'computeType', 'outputBehavior', 'timing']);
+const START_FIELDS = new Set(['inputPath', 'outputPath', 'overwrite', 'mode', 'language', 'model', 'whisperxPath', 'device', 'deviceIndex', 'computeType', 'grouping', 'karaoke']);
+const SETTINGS_FIELDS = new Set(['mode', 'orientation', 'fontSize', 'fontFamily', 'language', 'model', 'whisperxPath', 'device', 'deviceIndex', 'computeType', 'outputBehavior', 'outputSuffix', 'timing', 'karaoke']);
 
 function validateFontFamily(value) {
   if (value !== undefined && (typeof value !== 'string' || !Object.hasOwn(CAPTION_FONTS, value))) {
@@ -86,6 +94,96 @@ function validateCommon(value, allowEmptyPaths = false) {
   if (value.computeType !== undefined && !COMPUTE_TYPES.has(value.computeType)) throw new DesktopRequestError('INVALID_REQUEST', 'Unsupported compute type.');
 }
 
+function validateKaraokeConfig(value) {
+  assertRecord(value, 'karaoke');
+  const { enabled, outputPath, ...style } = value;
+  if (enabled !== undefined && typeof enabled !== 'boolean') {
+    throw new DesktopRequestError('INVALID_REQUEST', 'karaoke.enabled must be a boolean.');
+  }
+  if (outputPath !== undefined) {
+    if (typeof outputPath !== 'string' || !isAbsolute(outputPath) || extname(outputPath).toLowerCase() !== '.mp4') {
+      throw new DesktopRequestError('INVALID_REQUEST', 'karaoke.outputPath must be an absolute .mp4 path.');
+    }
+  }
+  try {
+    validateKaraokeStyle(style);
+  } catch (error) {
+    throw new DesktopRequestError('INVALID_REQUEST', error.message);
+  }
+}
+
+export function validateKaraokeExportRequest(value) {
+  assertRecord(value, 'Karaoke export request');
+  assertKnownFields(value, new Set(['previewToken', 'outputPath', 'orientation', 'style', 'cues', 'wordMetrics']));
+  if (typeof value.previewToken !== 'string' || !value.previewToken.trim()) {
+    throw new DesktopRequestError('INVALID_REQUEST', 'previewToken is required.');
+  }
+  if (value.outputPath !== undefined) {
+    if (typeof value.outputPath !== 'string' || !isAbsolute(value.outputPath) || extname(value.outputPath).toLowerCase() !== '.mp4') {
+      throw new DesktopRequestError('INVALID_REQUEST', 'Karaoke output path must be an absolute .mp4 path.');
+    }
+    if (value.outputPath.length > 32000) throw new DesktopRequestError('PATH_TOO_LONG', 'The selected output path is too long.');
+  }
+  validateOrientation(value.orientation);
+  if (value.style !== undefined) {
+    try { validateKaraokeStyle(value.style); }
+    catch (error) { throw new DesktopRequestError('INVALID_REQUEST', error.message); }
+  }
+  if (value.cues !== undefined) {
+    if (!Array.isArray(value.cues) || value.cues.length < 1 || value.cues.length > 100000) {
+      throw new DesktopRequestError('INVALID_REQUEST', 'Karaoke cues must be a non-empty array.');
+    }
+    for (const cue of value.cues) {
+      if (!cue || typeof cue !== 'object' || Array.isArray(cue)) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'Each karaoke cue must be an object.');
+      }
+      if (!Number.isFinite(cue.start) || !Number.isFinite(cue.end) || cue.start < 0 || cue.end <= cue.start) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'Each karaoke cue must have valid start and end times.');
+      }
+      if (typeof cue.text !== 'string' || !cue.text.trim() || cue.text.length > 10000) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'Each karaoke cue must have non-empty text.');
+      }
+      if (cue.words !== undefined) {
+        if (!Array.isArray(cue.words) || cue.words.length > 500) {
+          throw new DesktopRequestError('INVALID_REQUEST', 'Karaoke cue words must be a valid array.');
+        }
+        for (const word of cue.words) {
+          if (!word || typeof word !== 'object' || Array.isArray(word)
+            || typeof word.text !== 'string' || !word.text.trim() || word.text.length > 500
+            || !Number.isFinite(word.start) || !Number.isFinite(word.end) || word.start < 0 || word.end < word.start) {
+            throw new DesktopRequestError('INVALID_REQUEST', 'Invalid word timing in karaoke cue.');
+          }
+        }
+      }
+    }
+  }
+  if (value.wordMetrics !== undefined) {
+    if (!Array.isArray(value.wordMetrics) || value.wordMetrics.length > 100000) {
+      throw new DesktopRequestError('INVALID_REQUEST', 'wordMetrics must be an array.');
+    }
+    for (const metric of value.wordMetrics) {
+      if (metric === undefined || metric === null) continue;
+      if (typeof metric !== 'object' || Array.isArray(metric)) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'Each wordMetrics entry must be an object.');
+      }
+      if (!Array.isArray(metric.widths) || metric.widths.length > 500
+        || metric.widths.some((w) => !Number.isFinite(w) || w < 0 || w > 100000)) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'wordMetrics.widths must be an array of finite numbers.');
+      }
+      if (metric.spaceWidth !== undefined && (!Number.isFinite(metric.spaceWidth) || metric.spaceWidth < 0 || metric.spaceWidth > 10000)) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'wordMetrics.spaceWidth must be a finite number.');
+      }
+      if (metric.glyphHeight !== undefined && (!Number.isFinite(metric.glyphHeight) || metric.glyphHeight <= 0 || metric.glyphHeight > 10000)) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'wordMetrics.glyphHeight must be a positive finite number.');
+      }
+      if (metric.opticalOffsetY !== undefined && (!Number.isFinite(metric.opticalOffsetY) || Math.abs(metric.opticalOffsetY) > 10000)) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'wordMetrics.opticalOffsetY must be a finite number.');
+      }
+    }
+  }
+  return structuredClone(value);
+}
+
 export function validateStartRequest(value) {
   assertRecord(value, 'Job request');
   assertKnownFields(value, START_FIELDS);
@@ -101,6 +199,7 @@ export function validateStartRequest(value) {
     validateFontFamily(value.grouping.fontFamily);
     if (value.grouping.timing !== undefined) validateTiming(value.grouping.timing);
   }
+  if (value.karaoke !== undefined) validateKaraokeConfig(value.karaoke);
   validateCommon(value);
   if (value.model !== undefined && !isSupportedModel(value.model)
     && !(value.model === NO_MODEL && extname(value.inputPath).toLowerCase() === '.srt')) throw new DesktopRequestError('INVALID_REQUEST', 'Choose Large v3 Turbo or Small.');
@@ -128,7 +227,9 @@ export function validateSettings(value) {
   validateFontFamily(value.fontFamily);
   validateCommon(value, true);
   if (value.outputBehavior !== undefined && !OUTPUT_BEHAVIORS.has(value.outputBehavior)) throw new DesktopRequestError('INVALID_REQUEST', 'Unsupported output behavior.');
+  if (value.outputSuffix !== undefined && (typeof value.outputSuffix !== 'string' || value.outputSuffix.length > 64)) throw new DesktopRequestError('INVALID_REQUEST', 'Output file suffix must be a string up to 64 characters.');
   if (value.timing !== undefined) validateTiming(value.timing);
+  if (value.karaoke !== undefined) validateKaraokeConfig(value.karaoke);
   return structuredClone(value);
 }
 
@@ -146,7 +247,8 @@ export function validateQueueChange(value, moving = false) {
 
 export function validateOutputPath(value) {
   if (typeof value !== 'string' || !isAbsolute(value)) throw new DesktopRequestError('INVALID_REQUEST', 'Output path must be absolute.');
-  if (extname(value).toLowerCase() !== '.srt') throw new DesktopRequestError('INVALID_REQUEST', 'Output path must use the .srt extension.');
+  const ext = extname(value).toLowerCase();
+  if (ext !== '.srt' && ext !== '.mp4') throw new DesktopRequestError('INVALID_REQUEST', 'Output path must use the .srt or .mp4 extension.');
   if (value.length > 32000) throw new DesktopRequestError('PATH_TOO_LONG', 'The selected output path is too long.');
   return value;
 }

@@ -4,6 +4,8 @@ import { dirname, join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import { validateSettings } from './ipc-contract.js';
 import { DEFAULT_ORIENTATION, DEFAULT_FONT_SIZE, DEFAULT_CAPTION_FONT } from '../captions/layout.js';
+import { sanitizeOutputSuffix } from '../captions/output-path.js';
+import { DEFAULT_KARAOKE_STYLE, normalizeKaraokeStyle } from '../karaoke/templates.js';
 import { DEFAULT_MODEL, NO_MODEL, isSupportedModel } from '../model-catalog.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({
@@ -18,7 +20,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   deviceIndex: 0,
   computeType: 'default',
   outputBehavior: 'beside-input',
-  timing: { minDurationMs: 100, bridgeGapMs: 80 }
+  outputSuffix: '',
+  timing: { minDurationMs: 100, bridgeGapMs: 80 },
+  karaoke: Object.freeze({ enabled: false, ...DEFAULT_KARAOKE_STYLE })
 });
 
 function normalizeSettings(value) {
@@ -26,12 +30,17 @@ function normalizeSettings(value) {
     ...DEFAULT_SETTINGS,
     ...value,
     timing: { ...DEFAULT_SETTINGS.timing, ...value.timing },
+    karaoke: {
+      enabled: Boolean(value?.karaoke?.enabled),
+      ...normalizeKaraokeStyle(value?.karaoke)
+    },
     fontSize: DEFAULT_FONT_SIZE,
     fontFamily: DEFAULT_CAPTION_FONT,
     language: DEFAULT_SETTINGS.language,
     whisperxPath: DEFAULT_SETTINGS.whisperxPath,
     computeType: DEFAULT_SETTINGS.computeType,
-    outputBehavior: DEFAULT_SETTINGS.outputBehavior
+    outputBehavior: DEFAULT_SETTINGS.outputBehavior,
+    outputSuffix: sanitizeOutputSuffix(value?.outputSuffix ?? '')
   };
   if (settings.model === 'large-v3') settings.model = 'large-v3-turbo';
   settings.model = isSupportedModel(settings.model) || settings.model === NO_MODEL ? settings.model : DEFAULT_SETTINGS.model;

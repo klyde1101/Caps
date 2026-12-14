@@ -1,9 +1,11 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, nativeTheme } from 'electron';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { IPC_CHANNELS, SUPPORTED_EXTENSIONS, serializeError, validateBatchRequests, validateOutputPath, validateStartRequest, validateQueueChange } from './ipc-contract.js';
+import { DesktopRequestError, IPC_CHANNELS, SUPPORTED_EXTENSIONS, serializeError, validateBatchRequests, validateKaraokeExportRequest, validateOutputPath, validateStartRequest, validateQueueChange } from './ipc-contract.js';
+import { parseSrt } from '../parsers/whisperx-srt.js';
+import { captionTimingError } from '../captions/timing.js';
 import { createJobEventForwarder } from './job-event-forwarder.js';
 import { JobController } from './job-controller.js';
 import { createPreviewStore } from './preview-store.js';
@@ -20,10 +22,14 @@ import { protectRendererFromFraming } from './renderer-policy.js';
 import { createWarmTranscriberPool } from '../warm-transcriber.js';
 import { AVAILABLE_MODELS, NO_MODEL, modelLabel } from '../model-catalog.js';
 
-import { captionOutputPath } from '../captions/output-path.js';
+import { captionOutputPath, karaokeOutputPath } from '../captions/output-path.js';
+import { exportKaraokeMp4 } from '../karaoke/mp4-exporter.js';
+import { listSystemFonts } from './system-fonts.js';
 
 const APP_ID = 'com.caps.desktop';
-const startupStarted = performance.now();
+const debugTimingEnabled = process.env.CAPS_DEBUG_TIMING === '1';
+const startupStarted = debugTimingEnabled ? performance.now() : 0;
+const MAX_SRT_BYTES = 50 * 1024 * 1024;
 app.setAppUserModelId(APP_ID);
 nativeTheme.themeSource = 'dark';
 const runtimeDirectory = process.env.PORTABLE_EXECUTABLE_DIR || (app.isPackaged ? dirname(process.execPath) : undefined);
@@ -39,6 +45,7 @@ app.on('second-instance', () => {
 });
 
 function startupLog(stage, error = '') {
+  if (!debugTimingEnabled) return;
   try { const root = runtimeDirectory || process.cwd(); mkdirSync(join(root, 'data'), { recursive: true });
     appendFileSync(join(root, 'data', 'startup.log'), new Date().toISOString() + ' ' + stage + ' ' + (error.stack || error) + '\n');
   } catch {}
@@ -53,7 +60,7 @@ const rendererUrl = pathToFileURL(rendererPath).href;
 const previews = createPreviewStore();
 const mediaPreviews = createMediaPreview({ root: runtimeDirectory || resolve(desktopDirectory, '../..'),
   inputForToken: token => previews.input(token), ffmpeg: join(ffmpegDirectory(), 'ffmpeg.exe') });
-app.on('will-quit', () => mediaPreviews.close());
+let activeKaraokeExport;
 const warmTranscribers = createWarmTranscriberPool();
 const jobs = new JobController(async (request) => {
   if (typeof request.alignedSrt === 'string') {
@@ -331,6 +338,102 @@ function registerIpcHandlers(settings) {
   }));
   ipcMain.handle(IPC_CHANNELS.CANCEL_JOB, safeHandler(async () => jobs.cancel()));
   ipcMain.handle(IPC_CHANNELS.GET_PREVIEW, safeHandler(async (_event, request) => previews.page(request)));
+  ipcMain.handle(IPC_CHANNELS.OPEN_SRT, safeHandler(async (_event, paths) => {
+    if (!Array.isArray(paths) || paths.length < 1 || paths.length > 100) {
+      throw new DesktopRequestError('INVALID_REQUEST', 'Select at least one SRT file to edit.');
+    }
+    const results = [];
+    for (const filePath of paths) {
+      if (typeof filePath !== 'string' || !isAbsolute(filePath) || extname(filePath).toLowerCase() !== '.srt') {
+        throw new DesktopRequestError('INVALID_REQUEST', 'Only local .srt subtitle files can be opened directly for editing.');
+      }
+      const details = await stat(filePath);
+      if (!details.isFile()) {
+        throw new DesktopRequestError('INVALID_INPUT', 'The selected input is not a file.');
+      }
+      if (details.size > MAX_SRT_BYTES) {
+        throw new DesktopRequestError('INVALID_INPUT', `${basename(filePath)} is too large to open in the caption editor.`);
+      }
+      const content = await readFile(filePath, 'utf8');
+      const cues = parseSrt(content);
+      if (!cues.length) {
+        throw new DesktopRequestError('INVALID_REQUEST', `${basename(filePath)} does not contain any readable SRT captions.`);
+      }
+      const alignedWordCount = cues.reduce((total, cue) => total + cue.text.trim().split(/\s+/).filter(Boolean).length, 0);
+      const timingError = captionTimingError(cues);
+      results.push(previews.register({
+        outputPath: filePath,
+        inputName: basename(filePath),
+        generatedCaptionCount: cues.length,
+        alignedWordCount,
+        validation: { valid: !timingError },
+        processingDurationMs: 0,
+        totalElapsedMs: 0,
+        cues
+      }, filePath));
+    }
+    return { results };
+  }));
+  ipcMain.handle(IPC_CHANNELS.GET_KARAOKE_TIMELINE, safeHandler(async (_event, previewToken) => previews.karaokeTimeline(previewToken)));
+  ipcMain.handle(IPC_CHANNELS.LIST_SYSTEM_FONTS, safeHandler(async () => listSystemFonts()));
+  ipcMain.handle(IPC_CHANNELS.SELECT_KARAOKE_OUTPUT, safeHandler(async (_event, suggestedPath) => {
+    let defaultPath;
+    if (suggestedPath !== undefined && suggestedPath !== null && suggestedPath !== '') {
+      if (typeof suggestedPath !== 'string' || !isAbsolute(suggestedPath) || suggestedPath.length > 32000) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'Suggested output path must be a valid absolute path.');
+      }
+      defaultPath = suggestedPath;
+    }
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: 'Export Karaoke MP4',
+      defaultPath,
+      filters: [{ name: 'MP4 Video', extensions: ['mp4'] }]
+    });
+    return result.canceled ? null : result.filePath;
+  }));
+  ipcMain.handle(IPC_CHANNELS.EXPORT_KARAOKE_MP4, safeHandler(async (event, rawRequest) => {
+    if (activeKaraokeExport) throw Object.assign(new Error('A karaoke video export is already running.'), { code: 'JOB_ACTIVE' });
+    const request = validateKaraokeExportRequest(rawRequest);
+    const timeline = previews.karaokeTimeline(request.previewToken);
+    const cues = Array.isArray(request.cues) && request.cues.length ? request.cues : timeline.cues;
+    const orientation = request.orientation ?? timeline.orientation;
+    const storedSettings = await settings.read().catch(() => ({}));
+    const outputPath = validateOutputPath(request.outputPath ?? karaokeOutputPath(timeline.inputPath || timeline.outputPath, orientation, storedSettings.outputSuffix));
+    if (timeline.inputPath && resolve(timeline.inputPath).toLowerCase() === resolve(outputPath).toLowerCase()) {
+      throw new DesktopRequestError('INVALID_REQUEST', 'Input and output must be different files.');
+    }
+    const controller = new AbortController();
+    mainWindow?.setProgressBar(2, { mode: 'indeterminate' });
+    const exportPromise = exportKaraokeMp4({
+      cues,
+      style: request.style,
+      orientation,
+      outputPath,
+      inputPath: timeline.inputPath,
+      wordMetrics: request.wordMetrics,
+      signal: controller.signal,
+      onProgress: (progress) => {
+        if (Number.isFinite(progress.percent) && progress.percent > 0) {
+          mainWindow?.setProgressBar(Math.min(0.99, progress.percent / 100));
+        }
+        if (!event.sender.isDestroyed()) {
+          event.sender.send(IPC_CHANNELS.KARAOKE_EXPORT_PROGRESS, { previewToken: request.previewToken, ...progress });
+        }
+      }
+    });
+    activeKaraokeExport = { controller, promise: exportPromise };
+    try {
+      return await exportPromise;
+    } finally {
+      if (activeKaraokeExport?.controller === controller) activeKaraokeExport = undefined;
+      mainWindow?.setProgressBar(-1);
+    }
+  }));
+  ipcMain.handle(IPC_CHANNELS.CANCEL_KARAOKE_EXPORT, safeHandler(async () => {
+    if (!activeKaraokeExport) return false;
+    activeKaraokeExport.controller.abort();
+    return true;
+  }));
   ipcMain.handle(IPC_CHANNELS.SAVE_CAPTIONS, safeHandler(async (_event, request) => previews.save(request)));
   ipcMain.handle(IPC_CHANNELS.GET_SETTINGS, safeHandler(async () => settings.read()));
   ipcMain.handle(IPC_CHANNELS.SAVE_SETTINGS, safeHandler(async (_event, value) => {
@@ -455,6 +558,14 @@ app.on('will-quit', (event) => {
   }
   event.preventDefault();
   clearTimeout(updateTimer); clearInterval(updateInterval);
-  void Promise.allSettled([modelDownloads.shutdown(), warmTranscribers.shutdown(), appUpdates.shutdown()])
+  mediaPreviews.close();
+  const pendingExport = activeKaraokeExport?.promise;
+  activeKaraokeExport?.controller.abort();
+  void Promise.allSettled([
+    modelDownloads.shutdown(),
+    warmTranscribers.shutdown(),
+    appUpdates.shutdown(),
+    ...(pendingExport ? [pendingExport] : [])
+  ])
     .finally(() => { downloadShutdownComplete = true; app.quit(); });
 });

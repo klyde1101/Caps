@@ -19,7 +19,8 @@
   },
   "devDependencies": {
     "electron": "44.4.5",
-    "electron-builder": "^26.15.3"
+    "electron-builder": "^26.15.3",
+    "skills": "^1.11.0"
   },
   "build": {
     "appId": "com.caps.desktop",

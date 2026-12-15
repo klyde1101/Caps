@@ -29,6 +29,11 @@ export function mountKaraokeStudio({
   const karaokePane = $('#review-karaoke-pane');
   const templateGrid = $('#karaoke-template-grid');
   const animationSelect = $('#karaoke-animation');
+  const fontDropdown = $('#karaoke-font-dropdown');
+  const fontTrigger = $('#karaoke-font-trigger');
+  const fontCurrentLabel = $('#karaoke-font-current');
+  const fontMenu = $('#karaoke-font-menu');
+  const fontOptionsList = $('#karaoke-font-options');
   const fontSearchInput = $('#karaoke-font-search');
   const fontSelect = $('#karaoke-font');
   const fontCountLabel = $('#karaoke-font-count');
@@ -108,13 +113,15 @@ export function mountKaraokeStudio({
   }
 
   const preview = createKaraokePreviewController({ canvas, video });
+  const exportedPaths = new WeakMap();
 
   let currentResult = null;
+  let selectionRevision = 0;
   let timeline = null;
   let activeOrientation = '9:16';
   let style = normalizeKaraokeStyle(DEFAULT_KARAOKE_STYLE);
   let backdrop = 'video';
-  let exporting = false;
+  let activeExport = null;
   let lastExportedPath = null;
   let lastNonZeroStroke = 6;
   let lastNonZeroShadow = 3;
@@ -129,6 +136,33 @@ export function mountKaraokeStudio({
     option.textContent = anim.label;
     animationSelect.append(option);
   }
+
+  function setFontMenuOpen(open) {
+    if (!fontMenu || !fontTrigger) return;
+    fontMenu.hidden = !open;
+    fontTrigger.setAttribute('aria-expanded', String(open));
+    if (open) {
+      renderFontOptions(fontSearchInput?.value ?? '');
+      requestAnimationFrame(() => fontSearchInput?.focus());
+    }
+  }
+
+  fontTrigger?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setFontMenuOpen(Boolean(fontMenu?.hidden));
+  });
+
+  document.addEventListener('click', (event) => {
+    if (!fontMenu || fontMenu.hidden) return;
+    if (!fontDropdown?.contains(event.target)) setFontMenuOpen(false);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && fontMenu && !fontMenu.hidden) {
+      setFontMenuOpen(false);
+      fontTrigger?.focus();
+    }
+  });
 
   function renderFontOptions(query = '') {
     const normalized = query.trim().toLowerCase();
@@ -147,10 +181,35 @@ export function mountKaraokeStudio({
       fontSelect.append(option);
     }
     fontSelect.value = style.fontFamily;
+
+    if (fontCurrentLabel) {
+      fontCurrentLabel.textContent = style.fontFamily;
+      fontCurrentLabel.style.fontFamily = `"${style.fontFamily}", sans-serif`;
+    }
+
+    if (fontOptionsList) {
+      fontOptionsList.replaceChildren();
+      for (const font of finalFonts) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.role = 'option';
+        btn.className = 'pr-font-option';
+        btn.textContent = font;
+        btn.style.fontFamily = `"${font}", sans-serif`;
+        btn.setAttribute('aria-selected', String(font.toLowerCase() === style.fontFamily.toLowerCase()));
+        btn.addEventListener('click', () => {
+          updateStyle({ fontFamily: font });
+          setFontMenuOpen(false);
+          fontTrigger?.focus();
+        });
+        fontOptionsList.append(btn);
+      }
+    }
+
     if (fontCountLabel) {
       fontCountLabel.textContent = normalized
-        ? `${list.length} of ${availableFonts.length} fonts`
-        : `${availableFonts.length} PC fonts`;
+        ? `${list.length}/${availableFonts.length}`
+        : `${availableFonts.length} fonts`;
     }
   }
 
@@ -217,22 +276,45 @@ export function mountKaraokeStudio({
     }
   });
 
-  function currentCues() {
-    const edited = getEditedCues?.(timeline?.cues);
+  function cuesFor(source, previewToken) {
+    const edited = getEditedCues?.(source?.cues, previewToken);
     if (Array.isArray(edited) && edited.length) return edited;
-    return timeline?.cues ?? [];
+    return source?.cues ?? [];
   }
+
+  function currentCues() {
+    return currentResult ? cuesFor(timeline, currentResult.previewToken) : [];
+  }
+
+  const templateById = new Map(KARAOKE_TEMPLATES.map((tpl) => [tpl.id, tpl]));
 
   function syncControlsFromStyle() {
     for (const card of templateGrid.querySelectorAll('.karaoke-template-card')) {
+      const tpl = templateById.get(card.dataset.templateId);
       const selected = card.dataset.templateId === style.templateId;
+      const wasSelected = card.getAttribute('aria-pressed') === 'true';
       card.setAttribute('aria-pressed', String(selected));
+      // Keep the active template thumbnail synced with the exact live style token object
+      // so thumbnail highlight/base/box colors always match the live preview canvas.
+      const stage = card.querySelector('.karaoke-template-stage');
+      if (stage && tpl && (selected || wasSelected)) {
+        stage.replaceChildren(buildTemplateSampleElement(selected ? { ...tpl, ...style } : tpl));
+      }
     }
     animationSelect.value = style.animation;
     if (![...fontSelect.options].some((opt) => opt.value === style.fontFamily)) {
       renderFontOptions(fontSearchInput?.value ?? '');
     }
     fontSelect.value = style.fontFamily;
+    if (fontCurrentLabel) {
+      fontCurrentLabel.textContent = style.fontFamily;
+      fontCurrentLabel.style.fontFamily = `"${style.fontFamily}", sans-serif`;
+    }
+    if (fontOptionsList) {
+      for (const btn of fontOptionsList.querySelectorAll('.pr-font-option')) {
+        btn.setAttribute('aria-selected', String(btn.textContent.toLowerCase() === style.fontFamily.toLowerCase()));
+      }
+    }
     boldBtn?.setAttribute('aria-pressed', String(Boolean(style.bold)));
     italicBtn?.setAttribute('aria-pressed', String(Boolean(style.italic)));
     underlineBtn?.setAttribute('aria-pressed', String(Boolean(style.underline)));
@@ -242,55 +324,59 @@ export function mountKaraokeStudio({
         btn.setAttribute('aria-pressed', String(btn.dataset.align === style.align));
       }
     }
+    const setNumField = (el, val) => {
+      if (!el) return;
+      if ('value' in el && el.tagName === 'INPUT') {
+        if (document.activeElement !== el) el.value = String(val);
+      } else {
+        el.textContent = String(val);
+      }
+    };
     fontSizeInput.value = String(style.fontSize);
-    fontSizeValue.textContent = String(style.fontSize);
+    setNumField(fontSizeValue, style.fontSize);
     if (letterSpacingInput) {
       letterSpacingInput.value = String(style.letterSpacing);
-      letterSpacingValue.textContent = String(style.letterSpacing);
+      setNumField(letterSpacingValue, style.letterSpacing);
     }
-    if (positionXInput && document.activeElement !== positionXInput) {
-      positionXInput.value = String(style.positionX);
-    }
-    if (positionYInput && document.activeElement !== positionYInput) {
-      positionYInput.value = String(style.positionY);
-    }
+    setNumField(positionXInput, style.positionX);
+    setNumField(positionYInput, style.positionY);
     baseColorInput.value = style.baseColor;
     highlightColorInput.value = style.highlightColor;
     boxColorInput.value = style.boxColor;
     if (boxColorRow) boxColorRow.hidden = style.animation !== 'highlight-box';
-    if (boxOpacityInput) { boxOpacityInput.value = String(style.boxOpacity); boxOpacityValue.textContent = String(style.boxOpacity); }
-    if (boxPadXInput) { boxPadXInput.value = String(style.boxPaddingX); boxPadXValue.textContent = String(style.boxPaddingX); }
-    if (boxPadYInput) { boxPadYInput.value = String(style.boxPaddingY); boxPadYValue.textContent = String(style.boxPaddingY); }
-    if (boxRadiusInput) { boxRadiusInput.value = String(style.boxRadius); boxRadiusValue.textContent = String(style.boxRadius); }
-    if (boxOffsetXInput) { boxOffsetXInput.value = String(style.boxOffsetX); boxOffsetXValue.textContent = String(style.boxOffsetX); }
-    if (boxOffsetYInput) { boxOffsetYInput.value = String(style.boxOffsetY); boxOffsetYValue.textContent = String(style.boxOffsetY); }
+    if (boxOpacityInput) { boxOpacityInput.value = String(style.boxOpacity); setNumField(boxOpacityValue, style.boxOpacity); }
+    if (boxPadXInput) { boxPadXInput.value = String(style.boxPaddingX); setNumField(boxPadXValue, style.boxPaddingX); }
+    if (boxPadYInput) { boxPadYInput.value = String(style.boxPaddingY); setNumField(boxPadYValue, style.boxPaddingY); }
+    if (boxRadiusInput) { boxRadiusInput.value = String(style.boxRadius); setNumField(boxRadiusValue, style.boxRadius); }
+    if (boxOffsetXInput) { boxOffsetXInput.value = String(style.boxOffsetX); setNumField(boxOffsetXValue, style.boxOffsetX); }
+    if (boxOffsetYInput) { boxOffsetYInput.value = String(style.boxOffsetY); setNumField(boxOffsetYValue, style.boxOffsetY); }
     if (popScaleRow) popScaleRow.hidden = style.animation !== 'pop-bounce';
-    if (popScaleInput) { popScaleInput.value = String(style.popScale); popScaleValue.textContent = String(style.popScale); }
+    if (popScaleInput) { popScaleInput.value = String(style.popScale); setNumField(popScaleValue, style.popScale); }
     if (style.outlineWidth > 0) lastNonZeroStroke = style.outlineWidth;
     if (strokeEnabledInput) strokeEnabledInput.checked = style.outlineWidth > 0;
     outlineColorInput.value = style.outlineColor;
     outlineWidthInput.value = String(style.outlineWidth);
-    outlineWidthValue.textContent = String(style.outlineWidth);
+    setNumField(outlineWidthValue, style.outlineWidth);
     if (textBgEnabledInput) {
       textBgEnabledInput.checked = Boolean(style.textBgEnabled);
       if (textBgControls) textBgControls.hidden = !style.textBgEnabled;
       textBgColorInput.value = style.textBgColor;
       textBgOpacityInput.value = String(style.textBgOpacity);
-      textBgOpacityValue.textContent = String(style.textBgOpacity);
+      setNumField(textBgOpacityValue, style.textBgOpacity);
       textBgPaddingInput.value = String(style.textBgPadding);
-      textBgPaddingValue.textContent = String(style.textBgPadding);
+      setNumField(textBgPaddingValue, style.textBgPadding);
       textBgRadiusInput.value = String(style.textBgRadius);
-      textBgRadiusValue.textContent = String(style.textBgRadius);
+      setNumField(textBgRadiusValue, style.textBgRadius);
     }
     if (style.shadowDepth > 0) lastNonZeroShadow = style.shadowDepth;
     if (shadowEnabledInput) shadowEnabledInput.checked = style.shadowDepth > 0;
     if (shadowControls) shadowControls.hidden = style.shadowDepth <= 0;
     if (shadowColorInput) shadowColorInput.value = style.shadowColor;
     shadowDepthInput.value = String(style.shadowDepth);
-    shadowDepthValue.textContent = String(style.shadowDepth);
+    setNumField(shadowDepthValue, style.shadowDepth);
     if (shadowOpacityInput) {
       shadowOpacityInput.value = String(style.shadowOpacity);
-      shadowOpacityValue.textContent = String(style.shadowOpacity);
+      setNumField(shadowOpacityValue, style.shadowOpacity);
     }
     bgWheel.setValue(style.backgroundColor);
     fpsSelect.value = String(style.fps);
@@ -335,6 +421,32 @@ export function mountKaraokeStudio({
     persistTimer = setTimeout(() => onStylePersist(style), 250);
   }
 
+  async function refreshTimeline() {
+    const result = currentResult;
+    const revision = selectionRevision;
+    const token = result?.previewToken;
+    if (!token || !window.caps.getKaraokeTimeline) return;
+    try {
+      const latest = await window.caps.getKaraokeTimeline(token);
+      if (selectionRevision !== revision) return;
+      timeline = latest;
+      const cues = currentCues();
+      if (timeline?.mediaKind === 'subtitle' || !result.mediaUrl) {
+        const firstStart = cues.length ? cues[0].start / 1000 : 0;
+        const lastEnd = cues.length ? Math.max(1, cues.at(-1).end / 1000 + 0.5) : 0;
+        const currentVirtual = Number(video?.dataset?.virtualTime);
+        const keepTime = Number.isFinite(currentVirtual) && currentVirtual >= 0 && currentVirtual <= lastEnd
+          ? currentVirtual
+          : firstStart;
+        playerControls?.setVirtualTimeline?.({ duration: lastEnd, currentTime: keepTime });
+      }
+      preview.update({ cues });
+      updateExportUi();
+    } catch {
+      // Keep current timeline if refresh fails.
+    }
+  }
+
   function setTab(tab) {
     const isKaraoke = tab === 'karaoke';
     tabCaptions.setAttribute('aria-selected', String(!isKaraoke));
@@ -351,6 +463,7 @@ export function mountKaraokeStudio({
         orientation: activeOrientation,
         backdrop
       });
+      if (!timeline || timeline.outputPath !== currentResult?.outputPath) void refreshTimeline();
     }
   }
 
@@ -367,6 +480,101 @@ export function mountKaraokeStudio({
     element?.addEventListener(eventName, () => updateStyle(updater()));
   };
 
+  // Premiere Pro-style hot-text number input: click to type directly (Enter commits,
+  // Escape reverts), or click-and-drag horizontally to scrub smoothly within [min, max].
+  const bindPremiereNumberInput = (inputEl, styleKey) => {
+    if (!inputEl || inputEl.tagName !== 'INPUT') return;
+    const min = Number(inputEl.min);
+    const max = Number(inputEl.max);
+    const step = Number(inputEl.step) || 1;
+    const clamp = (value) => {
+      let next = Math.round(value / step) * step;
+      if (Number.isFinite(min)) next = Math.max(min, next);
+      if (Number.isFinite(max)) next = Math.min(max, next);
+      return next;
+    };
+
+    let valueBeforeEdit = style[styleKey];
+    let scrubbing = false;
+
+    inputEl.addEventListener('focus', () => {
+      valueBeforeEdit = style[styleKey];
+      requestAnimationFrame(() => {
+        if (document.activeElement === inputEl && !scrubbing) inputEl.select();
+      });
+    });
+
+    inputEl.addEventListener('input', () => {
+      const raw = inputEl.value.trim();
+      if (raw === '' || raw === '-') return;
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed)) return;
+      updateStyle({ [styleKey]: clamp(parsed) });
+    });
+
+    const commit = () => {
+      const raw = inputEl.value.trim();
+      const parsed = Number(raw);
+      const next = raw !== '' && Number.isFinite(parsed) ? clamp(parsed) : valueBeforeEdit;
+      updateStyle({ [styleKey]: next });
+      inputEl.value = String(style[styleKey]);
+    };
+
+    inputEl.addEventListener('blur', commit);
+    inputEl.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        commit();
+        inputEl.blur();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        updateStyle({ [styleKey]: valueBeforeEdit });
+        inputEl.value = String(style[styleKey]);
+        inputEl.blur();
+      }
+    });
+
+    inputEl.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || document.activeElement === inputEl) return;
+      const startX = event.clientX;
+      const startVal = Number(style[styleKey]) || 0;
+      let moved = false;
+
+      const onMove = (moveEvent) => {
+        const dx = moveEvent.clientX - startX;
+        if (!moved && Math.abs(dx) < 4) return;
+        if (!moved) {
+          moved = true;
+          scrubbing = true;
+          document.body.style.cursor = 'ew-resize';
+          inputEl.classList.add('is-scrubbing');
+        }
+        const sensitivity = moveEvent.shiftKey ? 4 : 2;
+        const next = clamp(startVal + Math.round(dx / sensitivity) * step);
+        if (next !== style[styleKey]) {
+          updateStyle({ [styleKey]: next });
+          inputEl.value = String(style[styleKey]);
+        }
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        document.body.style.cursor = '';
+        inputEl.classList.remove('is-scrubbing');
+        if (moved) {
+          scrubbing = false;
+          inputEl.blur();
+        }
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    });
+  };
+
   bindStyleInput(animationSelect, 'change', () => ({ animation: animationSelect.value }));
   bindStyleInput(fontSelect, 'change', () => ({ fontFamily: fontSelect.value }));
   boldBtn?.addEventListener('click', () => updateStyle({ bold: !style.bold }));
@@ -380,8 +588,6 @@ export function mountKaraokeStudio({
   });
   bindStyleInput(fontSizeInput, 'input', () => ({ fontSize: Number(fontSizeInput.value) }));
   bindStyleInput(letterSpacingInput, 'input', () => ({ letterSpacing: Number(letterSpacingInput.value) }));
-  bindStyleInput(positionXInput, 'input', () => ({ positionX: Number(positionXInput.value) }));
-  bindStyleInput(positionYInput, 'input', () => ({ positionY: Number(positionYInput.value) }));
   bindStyleInput(baseColorInput, 'input', () => ({ baseColor: baseColorInput.value }));
   bindStyleInput(highlightColorInput, 'input', () => ({ highlightColor: highlightColorInput.value }));
   bindStyleInput(boxColorInput, 'input', () => ({ boxColor: boxColorInput.value }));
@@ -411,6 +617,24 @@ export function mountKaraokeStudio({
   bindStyleInput(fpsSelect, 'change', () => ({ fps: Number(fpsSelect.value) }));
   bindStyleInput(includeAudioInput, 'change', () => ({ includeAudio: includeAudioInput.checked }));
 
+  bindPremiereNumberInput(positionXInput, 'positionX');
+  bindPremiereNumberInput(positionYInput, 'positionY');
+  bindPremiereNumberInput(popScaleValue, 'popScale');
+  bindPremiereNumberInput(fontSizeValue, 'fontSize');
+  bindPremiereNumberInput(letterSpacingValue, 'letterSpacing');
+  bindPremiereNumberInput(boxOpacityValue, 'boxOpacity');
+  bindPremiereNumberInput(boxPadXValue, 'boxPaddingX');
+  bindPremiereNumberInput(boxPadYValue, 'boxPaddingY');
+  bindPremiereNumberInput(boxRadiusValue, 'boxRadius');
+  bindPremiereNumberInput(boxOffsetXValue, 'boxOffsetX');
+  bindPremiereNumberInput(boxOffsetYValue, 'boxOffsetY');
+  bindPremiereNumberInput(outlineWidthValue, 'outlineWidth');
+  bindPremiereNumberInput(textBgOpacityValue, 'textBgOpacity');
+  bindPremiereNumberInput(textBgPaddingValue, 'textBgPadding');
+  bindPremiereNumberInput(textBgRadiusValue, 'textBgRadius');
+  bindPremiereNumberInput(shadowOpacityValue, 'shadowOpacity');
+  bindPremiereNumberInput(shadowDepthValue, 'shadowDepth');
+
   backdropToggle?.addEventListener('click', (event) => {
     const button = event.target.closest('button[data-backdrop]');
     if (!button) return;
@@ -421,15 +645,16 @@ export function mountKaraokeStudio({
 
   function updateExportUi() {
     const ready = Boolean(currentResult?.previewToken && currentCues().length);
-    exportBtn.disabled = exporting || !ready;
-    if (exportAsBtn) exportAsBtn.disabled = exporting || !ready;
-    if (cancelBtn) cancelBtn.hidden = !exporting;
-    if (progressWrap) progressWrap.hidden = !exporting && !progressLabel.textContent;
-    if (openOutputBtn) openOutputBtn.hidden = exporting || !lastExportedPath;
+    const renderingCurrent = activeExport?.submitted && activeExport.result === currentResult;
+    exportBtn.disabled = Boolean(activeExport) || !ready;
+    if (exportAsBtn) exportAsBtn.disabled = exportBtn.disabled;
+    if (cancelBtn) cancelBtn.hidden = !renderingCurrent;
+    if (progressWrap) progressWrap.hidden = !renderingCurrent && !progressLabel.textContent;
+    if (openOutputBtn) openOutputBtn.hidden = renderingCurrent || !lastExportedPath;
   }
 
   window.caps.onKaraokeExportProgress?.((progress) => {
-    if (!exporting || progress.previewToken !== currentResult?.previewToken) return;
+    if (!activeExport?.submitted || activeExport.result !== currentResult || progress.previewToken !== activeExport.previewToken) return;
     if (Number.isFinite(progress.percent)) {
       progressBar.value = Math.min(100, Math.max(0, progress.percent));
       progressLabel.textContent = `Rendering Custom Caption MP4… ${Math.floor(progress.percent)}%`;
@@ -440,46 +665,60 @@ export function mountKaraokeStudio({
   });
 
   async function runExport(choosePath = false) {
-    if (exporting || !currentResult?.previewToken) return;
-    const cues = currentCues();
-    if (!cues.length) return;
-
-    let outputPath;
-    if (choosePath) {
-      outputPath = await window.caps.selectKaraokeOutput?.(timeline?.suggestedKaraokePath);
-      if (!outputPath) return;
-    }
-
-    exporting = true;
-    lastExportedPath = null;
-    progressBar.value = 0;
-    progressLabel.textContent = 'Preparing Custom Caption MP4…';
+    const result = currentResult;
+    const previewToken = result?.previewToken;
+    if (activeExport || !previewToken) return;
+    const exportStyle = style;
+    const orientation = activeOrientation;
+    const exportJob = { result, previewToken, submitted: false };
+    activeExport = exportJob;
     updateExportUi();
 
     try {
-      const needsMetrics = style.animation === 'highlight-box' || style.textBgEnabled;
-      const wordMetrics = needsMetrics ? measureCueWordMetrics(cues, style) : undefined;
+      const targetTimeline = window.caps.getKaraokeTimeline
+        ? await window.caps.getKaraokeTimeline(previewToken)
+        : timeline;
+      const cues = cuesFor(targetTimeline, previewToken);
+      if (!cues.length) return;
+
+      let outputPath;
+      if (choosePath) {
+        outputPath = await window.caps.selectKaraokeOutput?.(targetTimeline?.suggestedKaraokePath);
+        if (!outputPath) return;
+      }
+
+      const wordMetrics = measureCueWordMetrics(cues, exportStyle);
+      exportJob.submitted = true;
+      if (currentResult === result) {
+        lastExportedPath = null;
+        progressBar.value = 0;
+        progressLabel.textContent = 'Preparing Custom Caption MP4…';
+      }
+      updateExportUi();
       const exported = await window.caps.exportKaraokeMp4({
-        previewToken: currentResult.previewToken,
+        previewToken,
         outputPath,
-        orientation: activeOrientation,
-        style,
+        orientation,
+        style: exportStyle,
         cues,
         wordMetrics
       });
-      lastExportedPath = exported.outputPath;
-      progressBar.value = 100;
+      exportedPaths.set(result, exported.outputPath);
       const fileName = exported.outputPath.split(/[\\/]/).pop();
-      progressLabel.textContent = `Exported ${fileName}`;
+      if (currentResult === result) {
+        lastExportedPath = exported.outputPath;
+        progressBar.value = 100;
+        progressLabel.textContent = `Exported ${fileName}`;
+      }
       onToast(`Saved ${fileName}`);
     } catch (error) {
-      if (error?.code === 'CANCELLED') {
-        progressLabel.textContent = 'Karaoke export cancelled.';
-      } else {
-        progressLabel.textContent = `Export failed: ${error?.message ?? 'Unknown error.'}`;
-      }
+      const message = error?.code === 'CANCELLED'
+        ? 'Karaoke export cancelled.'
+        : `Export failed: ${error?.message ?? 'Unknown error.'}`;
+      if (currentResult === result) progressLabel.textContent = message;
+      else if (error?.code !== 'CANCELLED') onToast(message);
     } finally {
-      exporting = false;
+      activeExport = null;
       updateExportUi();
     }
   }
@@ -495,20 +734,26 @@ export function mountKaraokeStudio({
   updateExportUi();
 
   return {
-    async open(result) {
+    async open(result, nextStyle = style) {
+      const revision = ++selectionRevision;
       currentResult = result;
-      lastExportedPath = result?.karaokeOutputPath ?? null;
+      style = normalizeKaraokeStyle(nextStyle);
+      lastExportedPath = exportedPaths.get(result) ?? result?.karaokeOutputPath ?? null;
       progressLabel.textContent = lastExportedPath
         ? `Exported ${lastExportedPath.split(/[\\/]/).pop()}`
         : '';
       timeline = null;
+      updateExportUi();
+      let latest = null;
       if (result?.previewToken && window.caps.getKaraokeTimeline) {
         try {
-          timeline = await window.caps.getKaraokeTimeline(result.previewToken);
+          latest = await window.caps.getKaraokeTimeline(result.previewToken);
         } catch {
-          timeline = null;
+          // The selected result can still be reviewed without a karaoke timeline.
         }
       }
+      if (selectionRevision !== revision) return;
+      timeline = latest;
       if (timeline?.mediaKind === 'subtitle' || !result?.mediaUrl) {
         backdrop = 'background';
         const cues = currentCues();
@@ -533,6 +778,7 @@ export function mountKaraokeStudio({
       preview.update({ cues: currentCues() });
       updateExportUi();
     },
+    refreshTimeline,
     setStyle(nextStyle) {
       style = normalizeKaraokeStyle(nextStyle);
       syncControlsFromStyle();
@@ -542,8 +788,14 @@ export function mountKaraokeStudio({
       return { ...style };
     },
     resetTab() {
+      ++selectionRevision;
+      currentResult = null;
+      timeline = null;
+      lastExportedPath = null;
+      progressLabel.textContent = '';
       playerControls?.clearVirtualTimeline?.();
       setTab('captions');
+      updateExportUi();
     }
   };
 }

@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ffmpegDirectory } from '../src/whisperx-runner.js';
@@ -48,7 +49,36 @@ test('exportKaraokeMp4 renders a real captions-only chroma-key MP4 with bundled 
   }
 });
 
-test('previewStore retains word timings and reconciles on save + IPC validates karaoke requests', async () => {
+test('exportKaraokeMp4 renders subtitle-only CPU exports from a temp path with an apostrophe', { skip: !existsSync(FFMPEG_EXE) }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-karaoke-quoted-'));
+  const tempVariables = ['TEMP', 'TMP', 'TMPDIR'];
+  const savedTemp = Object.fromEntries(tempVariables.map(name => [name, process.env[name]]));
+  const cues = [{ start: 0, end: 600, text: 'Hello karaoke' }];
+  const inputPath = join(root, 'captions.srt');
+  try {
+    await writeFile(inputPath, '1\n00:00:00,000 --> 00:00:00,600\nHello karaoke\n');
+    for (const name of ["O'Neil clips", "O'Neil [review], pass; x=2"]) {
+      const scratch = join(root, name);
+      await mkdir(scratch);
+      for (const variable of tempVariables) process.env[variable] = scratch;
+
+      const outputPath = join(scratch, 'caption video.mp4');
+      const result = await exportKaraokeMp4({
+        cues, inputPath, outputPath, device: 'cpu', orientation: '16:9'
+      }, { ffmpeg: FFMPEG_EXE });
+      assert.equal(result.encoder, 'libx264');
+      assert.ok((await stat(outputPath)).size > 0);
+    }
+  } finally {
+    for (const variable of tempVariables) {
+      if (savedTemp[variable] === undefined) delete process.env[variable];
+      else process.env[variable] = savedTemp[variable];
+    }
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('previewStore retains word timings and reconciles on save + IPC validates karaoke requests', async (t) => {
   let storedSrt = '1\n00:00:00,000 --> 00:00:01,500\nteh test line\n';
   const store = createPreviewStore({
     readFile: async () => storedSrt,
@@ -181,4 +211,130 @@ test('exportKaraokeMp4 rejects input/output collision and missing parent directo
     }),
     { code: 'OUTPUT_UNWRITABLE' }
   );
+});
+
+function fakeFfmpeg(nvencStderr) {
+  const calls = [];
+  const fakeSpawn = (_cmd, args) => {
+    calls.push(args);
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    queueMicrotask(async () => {
+      if (nvencStderr && args.includes('h264_nvenc')) {
+        child.stderr.emit('data', nvencStderr);
+        child.emit('close', 1);
+      } else {
+        await writeFile(args.at(-1), 'fake-mp4');
+        child.emit('close', 0);
+      }
+    });
+    return child;
+  };
+  return { calls, fakeSpawn };
+}
+
+test('exportKaraokeMp4 honors device setting (cpu, auto fallback, explicit cuda)', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'caps-karaoke-dev-'));
+  const cues = [{ start: 0, end: 1000, text: 'Hello' }];
+  try {
+    const cpu = fakeFfmpeg();
+    const cpuRes = await exportKaraokeMp4({ cues, outputPath: join(dir, 'cpu.mp4'), device: 'cpu' }, { spawn: cpu.fakeSpawn });
+    assert.equal(cpuRes.encoder, 'libx264');
+    assert.equal(cpu.calls.length, 1);
+    assert.ok(cpu.calls[0].includes('libx264'));
+
+    const auto = fakeFfmpeg('Cannot load nvcuda.dll');
+    const autoRes = await exportKaraokeMp4({ cues, outputPath: join(dir, 'auto.mp4'), device: 'auto' }, { spawn: auto.fakeSpawn });
+    assert.equal(autoRes.encoder, 'libx264');
+    assert.equal(auto.calls.length, 2);
+    assert.ok(auto.calls[0].includes('h264_nvenc'));
+    assert.ok(auto.calls[1].includes('libx264'));
+
+    const cudaFail = fakeFfmpeg('Cannot load nvcuda.dll');
+    await assert.rejects(
+      exportKaraokeMp4({ cues, outputPath: join(dir, 'cuda-fail.mp4'), device: 'cuda', deviceIndex: 1 }, { spawn: cudaFail.fakeSpawn }),
+      { code: 'CUDA_UNAVAILABLE' }
+    );
+    assert.equal(cudaFail.calls.length, 1);
+    assert.ok(cudaFail.calls[0].includes('h264_nvenc'));
+    assert.equal(cudaFail.calls[0][cudaFail.calls[0].indexOf('-gpu') + 1], '1');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+for (const device of ['cuda', 'auto']) {
+  test('exportKaraokeMp4 reports corrupt source media in ' + device + ' mode', { skip: !existsSync(FFMPEG_EXE) }, async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'caps-corrupt-karaoke-'));
+    const inputPath = join(dir, 'damaged h264_nvenc.mp4');
+    const outputPath = join(dir, 'output.mp4');
+    const logs = [];
+    try {
+      await writeFile(inputPath, 'This is not an MP4 file.');
+      await assert.rejects(exportKaraokeMp4({
+        inputPath, outputPath, device, style: { includeAudio: true }, durationSeconds: 1,
+        cues: [{ start: 0, end: 500, text: 'Hello' }],
+        onLog: ({ message }) => logs.push(message)
+      }, { ffmpeg: FFMPEG_EXE }), error => {
+        assert.equal(error.code, 'OUTPUT_UNWRITABLE', error.message);
+        assert.match(error.message, /moov atom not found/);
+        assert.doesNotMatch(error.message, /NVENC failed|update your NVIDIA driver/i);
+        return true;
+      });
+      assert.doesNotMatch(logs.join(''), /falling back to CPU/);
+      assert.equal(existsSync(outputPath), false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+}
+
+test('exportKaraokeMp4 keeps output errors even when FFmpeg names the NVENC encoder', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'caps-karaoke-output-error-'));
+  const { fakeSpawn, calls } = fakeFfmpeg([
+    'Stream #0:0 -> #0:0 (rawvideo (native) -> h264 (h264_nvenc))',
+    '[vost#0:0/h264_nvenc @ 00000001] Could not open encoder before EOF',
+    '[out#0/mp4 @ 00000002] Error writing trailer: No space left on device'
+  ].join('\n'));
+  try {
+    await assert.rejects(exportKaraokeMp4({
+      cues: [{ start: 0, end: 500, text: 'Hello' }],
+      outputPath: join(dir, 'output.mp4'),
+      device: 'cuda'
+    }, { spawn: fakeSpawn }), { code: 'OUTPUT_UNWRITABLE', message: /No space left on device/ });
+    assert.equal(calls.length, 1);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('exportKaraokeMp4 maps NVENC driver and device initialization failures to CUDA_UNAVAILABLE', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'caps-karaoke-nvenc-error-'));
+  const diagnostics = [
+    '[h264_nvenc @ 00000001] Driver does not support the required nvenc API version. Required: 12.2 Found: 12.1',
+    '[h264_nvenc @ 00000001] cuInit(0) failed -> CUDA_ERROR_NO_DEVICE: no CUDA-capable device is detected',
+    '[h264_nvenc @ 00000001] No capable devices found',
+    '[h264_nvenc @ 00000001] OpenEncodeSessionEx failed: unsupported device (2)',
+    "Unknown encoder 'h264_nvenc'"
+  ];
+  try {
+    const teardown = '[vost#0:0/h264_nvenc @ 00000001] Terminating thread with return code -22 (Invalid argument)\n'.repeat(8);
+    for (const stderr of diagnostics) {
+      const { fakeSpawn, calls } = fakeFfmpeg(stderr + '\n' + teardown);
+      await assert.rejects(exportKaraokeMp4({
+        cues: [{ start: 0, end: 500, text: 'Hello' }],
+        outputPath: join(dir, 'output.mp4'),
+        device: 'cuda'
+      }, { spawn: fakeSpawn }), error => {
+        assert.equal(error.code, 'CUDA_UNAVAILABLE', stderr);
+        assert.match(error.message, /GPU video encoding \(NVENC\) failed/);
+        assert.ok(error.cause?.message.includes(stderr));
+        return true;
+      });
+      assert.equal(calls.length, 1);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

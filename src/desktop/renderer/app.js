@@ -45,7 +45,7 @@ karaokeStudio = mountKaraokeStudio({
   canvas: $('#karaoke-canvas'),
   staticOverlay: $('#video-caption'),
   playerControls,
-  getEditedCues: (baseWordCues) => captionEditor.getWorkingCues(baseWordCues),
+  getEditedCues: (baseWordCues, previewToken) => captionEditor.getWorkingCues(baseWordCues, previewToken),
   onToast: (message) => showToast(message),
   onStylePersist: (style) => {
     settings.karaoke = { enabled: Boolean(settings.karaoke?.enabled), ...normalizeKaraokeStyle(style) };
@@ -989,9 +989,8 @@ function selectCompletedResult(index) {
   const carriedStyle = normalizeKaraokeStyle(activeJobSettings?.karaoke ?? settings.karaoke);
   const videoCaptionEl = $('#video-caption');
   if (videoCaptionEl) videoCaptionEl.style.fontFamily = `"${carriedStyle.fontFamily}", sans-serif`;
-  karaokeStudio?.setStyle(carriedStyle);
-  captionEditor.open(result);
-  void karaokeStudio?.open(result);
+  void karaokeStudio?.open(result, carriedStyle);
+  void captionEditor.open(result);
   const folder = lastResult.outputPath.replace(/[\\/][^\\/]+$/, '');
   $('#completed-path').textContent = folder.split(/[\\/]/).at(-1) || folder;
   $('#completed-path').title = folder;

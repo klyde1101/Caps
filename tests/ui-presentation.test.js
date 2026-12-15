@@ -188,4 +188,5 @@ test('Custom Caption inspector exposes Premiere-style editable number inputs for
   assert.match(karaokeCss, /\.pr-row-grid\s*\{[^}]*grid-template-columns:\s*120px\s+minmax\(0,\s*280px\)\s+auto/s);
   assert.match(karaokeCss, /input\[type="number"\]\.pr-num\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
   assert.match(reviewCss, /#player-duration\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
+  assert.match(studioJs, /buildTemplateSampleElement\(selected\s*\?\s*\{\s*\.\.\.tpl,\s*\.\.\.style\s*\}\s*:\s*tpl\)/);
 });

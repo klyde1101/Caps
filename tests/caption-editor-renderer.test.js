@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
 import { exportSrt } from '../src/exporters/srt.js';
 import { captionTimingError } from '../src/captions/timing.js';
+import { reconcileCueWords } from '../src/captions/word-timing.js';
 import { msToTimestamp, timestampToMs } from '../src/model.js';
 import { createPlaybackFollower } from '../src/desktop/renderer/playback-follow.js';
 
@@ -114,6 +115,24 @@ test('failed saves preserve corrections and unsaved work prevents closing or res
   let prevented = false;
   h.events.beforeunload({ preventDefault() { prevented = true; } });
   assert.equal(prevented, true);
+});
+
+test('karaoke cues use drafts for the requested result after switching files', async () => {
+  const h = await harness();
+  const { input } = h.row('first');
+  input.value = 'Edited caption';
+  input.events.input();
+  await h.editor.open(h.result('second'));
+
+  const refreshed = [{
+    index: 1, start: 0, end: 900, text: 'First caption',
+    words: [{ text: 'First', start: 100, end: 350 }, { text: 'caption', start: 500, end: 850 }]
+  }];
+  const [cue] = h.editor.getWorkingCues(refreshed, 'first');
+  assert.equal(cue.text, 'Edited caption');
+  assert.equal(cue.words[0].text, 'Edited');
+  assert.equal(cue.words[0].start, 100);
+  assert.equal(h.editor.getWorkingCues()[0].text, 'Different file');
 });
 
 test('timing drafts survive switching files, update playback, and save with text edits', async () => {

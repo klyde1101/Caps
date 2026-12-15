@@ -60,7 +60,7 @@ test('generateKaraokeAss compiles valid ASS scripts for all 5 animation modes', 
     if (animation === 'karaoke-fill') assert.match(ass, /\\kf\d+/);
     if (animation === 'word-highlight') assert.match(ass, /\\1c&H[0-9A-F]{6}&/);
     if (animation === 'pop-bounce') {
-      assert.match(ass, /\\fscx120\\fscy120/);
+      assert.match(ass, /\\fscx\d+\\fscy\d+\\t\(0,110,\\fscx\d+\\fscy\d+\)/);
       assert.match(ass, /NEVER/);
     }
     if (animation === 'word-reveal') assert.match(ass, /\\alpha&HFF&/);
@@ -112,4 +112,33 @@ test('validateKaraokeStyle rejects unknown keys and non-boolean flags', () => {
   assert.throws(() => validateKaraokeStyle({ uppercase: 0 }), /must be a boolean/);
   assert.throws(() => validateKaraokeStyle({ textBgEnabled: '1' }), /must be a boolean/);
   assert.throws(() => validateKaraokeStyle({ includeAudio: 'no' }), /must be a boolean/);
+});
+
+test('generateKaraokeAss applies fitScale to long lines and aligns text background box to glyph metrics', () => {
+  const longCue = [{
+    start: 0,
+    end: 2000,
+    text: 'Supercalifragilisticexpialidocious extraordinary captions',
+    words: [
+      { text: 'Supercalifragilisticexpialidocious', start: 0, end: 800 },
+      { text: 'extraordinary', start: 850, end: 1400 },
+      { text: 'captions', start: 1450, end: 2000 }
+    ]
+  }];
+  const style = normalizeKaraokeStyle({
+    animation: 'word-highlight',
+    fontSize: 96,
+    textBgEnabled: true,
+    textBgPadding: 20
+  });
+  const wordMetrics = [{
+    spaceWidth: 24,
+    glyphHeight: 62,
+    opticalOffsetY: -4,
+    widths: [780, 380, 240]
+  }];
+  const ass = generateKaraokeAss(longCue, style, { orientation: '9:16', wordMetrics });
+  // Total raw width = 780 + 380 + 240 + 48 = 1448 > 1080 * 0.88 (950.4) -> scalePct = 66
+  assert.match(ass, /\\fscx66\\fscy66/);
+  assert.match(ass, /Dialogue: 0,.*\\p1\}m /);
 });

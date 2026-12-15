@@ -1,5 +1,5 @@
 // Renders captions-only karaoke MP4 videos on a solid/chroma-key background
-// using Caps's bundled FFmpeg (lavfi color source + libass + libx264).
+// using Caps's bundled FFmpeg (lavfi color source + libass + h264_nvenc/libx264).
 
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -13,11 +13,30 @@ import { CaptionJobError, ERROR_CODES, cancelledError } from '../errors.js';
 import { generateKaraokeAss } from './ass-generator.js';
 import { karaokeResolution, normalizeKaraokeStyle } from './templates.js';
 
+const NVENC_FAILURE_PATTERNS = [
+  /^(?:Cannot|Could not|Failed to) load (?:nvcuda\.dll|libcuda\.so|nvencodeapi(?:64)?\.dll|libnvidia-encode\.so)\b/i,
+  /^Could not dynamically load CUDA\b/i,
+  /^Unknown encoder ['"]h264_nvenc['"]/i,
+  /^(?:Driver does not support the required NVENC API version|The minimum required NVIDIA driver for NVENC is|CUDA driver version is insufficient)\b/i,
+  /^No (?:CUDA |NVENC )?capable devices found\b/i,
+  /^Requested GPU \d+, but only \d+ GPUs are available\b/i,
+  /^Provided device doesn't support required NVENC features\b/i,
+  /^(?:OpenEncodeSessionEx|(?:NvEnc)?InitializeEncoder) failed\b/i,
+  /^(?:cu\w+\([^)]*\) failed\s*(?:->|:)\s*)?CUDA_ERROR_[A-Z0-9_]+\b/i
+];
+
+function findNvencFailure(stderr) {
+  return stderr.split(/\r?\n/).find(line => {
+    // Match the diagnostic itself. Encoder names can also appear in unrelated error context.
+    const diagnostic = line.trimStart().replace(/^(?:\[[^\]]+\][ \t]*)+/, '');
+    return NVENC_FAILURE_PATTERNS.some(pattern => pattern.test(diagnostic));
+  });
+}
+
 export function escapeFfmpegFilterPath(filePath) {
-  return String(filePath)
-    .replace(/\\/g, '/')
-    .replace(/:/g, '\\:')
-    .replace(/'/g, "\\'");
+  // FFmpeg parses the option value and the surrounding filtergraph separately.
+  const optionValue = String(filePath).replace(/[\\':]/g, '\\$&');
+  return optionValue.replace(/[\\'[\],;]/g, '\\$&');
 }
 
 export async function exportKaraokeMp4({
@@ -28,6 +47,8 @@ export async function exportKaraokeMp4({
   inputPath,
   durationSeconds,
   wordMetrics,
+  device = 'auto',
+  deviceIndex = 0,
   signal,
   onProgress = () => {},
   onLog = () => {}
@@ -91,40 +112,41 @@ export async function exportKaraokeMp4({
     if (signal?.aborted) throw cancelledError(signal.reason);
 
     const bgHex = style.backgroundColor.replace(/^#/, '');
-    const args = [
-      '-nostdin', '-hide_banner', '-y',
-      '-f', 'lavfi',
-      '-i', `color=c=0x${bgHex}:s=${width}x${height}:r=${style.fps}:d=${totalDuration.toFixed(3)}`
-    ];
-
     const attachAudio = style.includeAudio && !isSrtInput;
-    if (attachAudio) {
-      args.push('-i', inputPath, '-map', '0:v:0', '-map', '1:a:0?');
-    } else {
-      args.push('-map', '0:v:0', '-an');
-    }
+    const buildArgs = (encoder) => {
+      const args = [
+        '-nostdin', '-hide_banner', '-y',
+        '-f', 'lavfi',
+        '-i', `color=c=0x${bgHex}:s=${width}x${height}:r=${style.fps}:d=${totalDuration.toFixed(3)}`
+      ];
+      if (attachAudio) {
+        args.push('-i', inputPath, '-map', '0:v:0', '-map', '1:a:0?');
+      } else {
+        args.push('-map', '0:v:0', '-an');
+      }
+      args.push('-vf', `ass=filename=${escapeFfmpegFilterPath(assPath)}`);
+      if (encoder === 'h264_nvenc') {
+        args.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '18', '-b:v', '0', '-pix_fmt', 'yuv420p');
+        if (Number.isInteger(deviceIndex) && deviceIndex >= 0) args.push('-gpu', String(deviceIndex));
+      } else {
+        args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p');
+      }
+      if (attachAudio) {
+        args.push('-c:a', 'aac', '-b:a', '192k', '-shortest');
+      }
+      args.push('-movflags', '+faststart', '-progress', 'pipe:1', '-nostats', tempOutputPath);
+      return args;
+    };
 
-    args.push(
-      '-vf', `ass='${escapeFfmpegFilterPath(assPath)}'`,
-      '-c:v', 'libx264',
-      '-preset', 'veryfast',
-      '-crf', '18',
-      '-pix_fmt', 'yuv420p'
-    );
-
-    if (attachAudio) {
-      args.push('-c:a', 'aac', '-b:a', '192k', '-shortest');
-    }
-
-    args.push('-movflags', '+faststart', '-progress', 'pipe:1', '-nostats', tempOutputPath);
-
-    onProgress({ percent: 0, seconds: 0, durationSeconds: totalDuration });
-
-    await new Promise((resolvePromise, reject) => {
-      const child = startProcess(ffmpeg, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const runFfmpeg = (encoder) => new Promise((resolvePromise, reject) => {
+      const child = startProcess(ffmpeg, buildArgs(encoder), { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       let stderrTail = '';
       let stdoutBuffer = '';
       let settled = false;
+
+      let resolveChildClosed;
+      const childClosed = new Promise((done) => { resolveChildClosed = done; });
+      const markChildClosed = () => { resolveChildClosed?.(); resolveChildClosed = undefined; };
 
       const finish = (err) => {
         if (settled) return;
@@ -137,6 +159,11 @@ export async function exportKaraokeMp4({
       const onAbort = () => {
         Promise.resolve(terminate(child))
           .catch(() => {})
+          .then(() => new Promise((done) => {
+            const timer = setTimeout(() => { try { child.kill?.('SIGKILL'); } catch {} done(); }, 3000);
+            timer.unref?.();
+            childClosed.then(() => { clearTimeout(timer); done(); });
+          }))
           .finally(() => finish(cancelledError(signal?.reason)));
       };
       if (signal) {
@@ -165,18 +192,42 @@ export async function exportKaraokeMp4({
       });
 
       child.once('error', (error) => {
+        markChildClosed();
         finish(new CaptionJobError(ERROR_CODES.OUTPUT_UNWRITABLE, `Could not start FFmpeg for karaoke export: ${error.message}`, { cause: error }));
       });
 
       child.once('close', (code) => {
+        markChildClosed();
         if (signal?.aborted) {
           finish(cancelledError(signal.reason));
           return;
         }
-        if (code === 0) finish();
-        else finish(new CaptionJobError(ERROR_CODES.OUTPUT_UNWRITABLE, `Karaoke video export failed (FFmpeg exit ${code}). ${stderrTail.slice(-600)}`));
+        if (code === 0) {
+          finish();
+          return;
+        }
+        const nvencFailure = encoder === 'h264_nvenc' ? findNvencFailure(stderrTail) : undefined;
+        const errorCode = nvencFailure ? ERROR_CODES.CUDA_UNAVAILABLE : ERROR_CODES.OUTPUT_UNWRITABLE;
+        finish(new CaptionJobError(errorCode, `Karaoke video export failed (FFmpeg exit ${code}). ${nvencFailure ?? stderrTail.slice(-600)}`));
       });
     });
+
+    onProgress({ percent: 0, seconds: 0, durationSeconds: totalDuration });
+
+    const useGpu = device === 'cuda' || device === 'auto';
+    let encoder = useGpu ? 'h264_nvenc' : 'libx264';
+    try {
+      await runFfmpeg(encoder);
+    } catch (error) {
+      if (signal?.aborted || error?.code !== ERROR_CODES.CUDA_UNAVAILABLE) throw error;
+      if (device === 'cuda') {
+        throw new CaptionJobError(ERROR_CODES.CUDA_UNAVAILABLE, 'GPU video encoding (NVENC) failed. Switch to Automatic or CPU in Settings, or update your NVIDIA driver.', { cause: error });
+      }
+      onLog({ message: 'GPU video encoding (NVENC) unavailable; falling back to CPU (libx264).\n', stream: 'stderr' });
+      await rm(tempOutputPath, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+      encoder = 'libx264';
+      await runFfmpeg(encoder);
+    }
 
     if (signal?.aborted) throw cancelledError(signal.reason);
     await rename(tempOutputPath, outputPath);
@@ -187,12 +238,13 @@ export async function exportKaraokeMp4({
       height,
       fps: style.fps,
       durationSeconds: totalDuration,
-      style
+      style,
+      encoder
     };
   } catch (error) {
-    await rm(tempOutputPath, { force: true }).catch(() => {});
+    await rm(tempOutputPath, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
     throw error;
   } finally {
-    await rm(tempDir, { recursive: true, force: true }).catch(() => {});
+    await rm(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
   }
 }

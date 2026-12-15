@@ -457,8 +457,8 @@ export function createCaptionEditor(refresh, followPage = () => {}, onCuesChange
     },
 
     syncPlayback: sync,
-    getWorkingCues(baseWordCues = []) {
-      const session = active;
+    getWorkingCues(baseWordCues = [], previewToken = active?.token) {
+      const session = sessions.get(previewToken);
       if (!session?.loaded || !session.cues?.length) return [];
       const playbackByIndex = new Map((session.playback ?? session.cues).map((cue) => [cue.index, cue]));
       const wordMap = new Map((baseWordCues ?? []).map((cue, idx) => [cue.index ?? (idx + 1), cue]));

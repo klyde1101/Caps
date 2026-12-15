@@ -14,8 +14,21 @@ function displayText(text, uppercase) {
 
 function buildFontString(style, sizePx) {
   const slant = style.italic ? 'italic ' : '';
-  const weight = style.bold ? '800' : '400';
-  return `${slant}${weight} ${Math.round(sizePx)}px "${style.fontFamily}", sans-serif`;
+  const weight = style.bold ? '700' : '400';
+  return `${slant}${weight} ${sizePx.toFixed(2)}px "${style.fontFamily}", sans-serif`;
+}
+
+// libass sizes ASS Fontsize to the font's GDI line box (ascent + descent),
+// whereas CSS/Canvas 2D sizes to the em-square (~15-25% larger). Measuring the
+// font's actual bounding box aligns preview and exported MP4 sizes 1:1.
+function resolveCanvasFontSize(ctx, style) {
+  ctx.font = buildFontString(style, style.fontSize);
+  const metrics = ctx.measureText('Hg');
+  const lineBox = (metrics.fontBoundingBoxAscent ?? 0) + (metrics.fontBoundingBoxDescent ?? 0);
+  if (Number.isFinite(lineBox) && lineBox > 4) {
+    return (style.fontSize * style.fontSize) / lineBox;
+  }
+  return style.fontSize * 0.85;
 }
 
 function applyLetterSpacing(ctx, style) {
@@ -79,7 +92,7 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawStyledWord(ctx, label, x, y, wordWidth, fillColor, style) {
+function drawStyledWord(ctx, label, x, y, wordWidth, fillColor, style, canvasFontSize = style.fontSize) {
   ctx.save();
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
@@ -87,7 +100,7 @@ function drawStyledWord(ctx, label, x, y, wordWidth, fillColor, style) {
     ctx.shadowColor = hexToRgba(style.shadowColor, style.shadowOpacity);
     ctx.shadowOffsetX = style.shadowDepth;
     ctx.shadowOffsetY = style.shadowDepth;
-    ctx.shadowBlur = style.shadowDepth * 1.2;
+    ctx.shadowBlur = 0;
   }
   if (style.outlineWidth > 0) {
     ctx.lineJoin = 'round';
@@ -95,14 +108,15 @@ function drawStyledWord(ctx, label, x, y, wordWidth, fillColor, style) {
     ctx.lineWidth = style.outlineWidth * 2;
     ctx.strokeStyle = style.outlineColor;
     ctx.strokeText(label, x, y);
+    ctx.shadowColor = 'transparent';
   }
-  ctx.shadowColor = 'transparent';
   ctx.fillStyle = fillColor;
   ctx.fillText(label, x, y);
+  ctx.shadowColor = 'transparent';
 
   if (style.underline) {
-    const thickness = Math.max(2, Math.round(style.fontSize * 0.065));
-    const underlineY = y + style.fontSize * 0.44;
+    const thickness = Math.max(2, Math.round(canvasFontSize * 0.065));
+    const underlineY = y + canvasFontSize * 0.44;
     if (style.outlineWidth > 0) {
       ctx.fillStyle = style.outlineColor;
       ctx.fillRect(
@@ -150,13 +164,14 @@ export function measureCueWordMetrics(cues, rawStyle) {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
   if (!ctx) return [];
-  ctx.font = buildFontString(style, style.fontSize);
+  const canvasFontSize = resolveCanvasFontSize(ctx, style);
+  ctx.font = buildFontString(style, canvasFontSize);
   applyLetterSpacing(ctx, style);
   const spaceWidth = ctx.measureText(' ').width;
   return (cues ?? []).map((cue) => {
     const words = ensureCueWords(cue);
     const labels = words.map((word) => displayText(word.text, style.uppercase));
-    const { glyphHeight, opticalCenterY } = measureOpticalVerticalBounds(ctx, labels, style.fontSize);
+    const { glyphHeight, opticalCenterY } = measureOpticalVerticalBounds(ctx, labels, canvasFontSize);
     return {
       spaceWidth,
       glyphHeight,
@@ -165,6 +180,8 @@ export function measureCueWordMetrics(cues, rawStyle) {
     };
   });
 }
+
+const frameMetricsCache = new WeakMap();
 
 export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '9:16', timeMs = 0, backdrop = 'video' }) {
   const style = normalizeKaraokeStyle(rawStyle);
@@ -186,12 +203,22 @@ export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '
   if (!words.length) return;
 
   ctx.save();
-  ctx.font = buildFontString(style, style.fontSize);
+  const canvasFontSize = resolveCanvasFontSize(ctx, style);
+  const fontString = buildFontString(style, canvasFontSize);
+  ctx.font = fontString;
   applyLetterSpacing(ctx, style);
-  const labels = words.map((word) => displayText(word.text, style.uppercase));
-  const spaceW = ctx.measureText(' ').width;
-  const widths = labels.map((label) => ctx.measureText(label).width);
-  const totalW = widths.reduce((sum, w) => sum + w, 0) + spaceW * Math.max(0, words.length - 1);
+  const metricsKey = `${fontString}|${style.letterSpacing}|${style.uppercase ? 1 : 0}|${cue.text}`;
+  const cached = frameMetricsCache.get(ctx);
+  let labels, spaceW, widths, totalW;
+  if (cached && cached.cue === cue && cached.key === metricsKey && cached.wordCount === words.length) {
+    ({ labels, spaceW, widths, totalW } = cached);
+  } else {
+    labels = words.map((word) => displayText(word.text, style.uppercase));
+    spaceW = ctx.measureText(' ').width;
+    widths = labels.map((label) => ctx.measureText(label).width);
+    totalW = widths.reduce((sum, w) => sum + w, 0) + spaceW * Math.max(0, words.length - 1);
+    frameMetricsCache.set(ctx, { cue, key: metricsKey, wordCount: words.length, labels, spaceW, widths, totalW });
+  }
 
   const anchorX = (width * style.positionX) / 100;
   const anchorY = (height * style.positionY) / 100;
@@ -214,7 +241,7 @@ export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '
     cursor += widths[i] + spaceW;
   }
 
-  const { glyphHeight, opticalCenterY } = measureOpticalVerticalBounds(ctx, labels, style.fontSize);
+  const { glyphHeight, opticalCenterY } = measureOpticalVerticalBounds(ctx, labels, canvasFontSize);
 
   // Layer 0: Premiere-style Text Background Plate behind the entire caption line
   if (style.textBgEnabled && style.textBgOpacity > 0) {
@@ -255,24 +282,24 @@ export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '
 
     for (let i = 0; i < words.length; i += 1) {
       const color = i === activeIndex ? style.highlightColor : style.baseColor;
-      drawStyledWord(ctx, labels[i], positions[i].x, 0, positions[i].w, color, style);
+      drawStyledWord(ctx, labels[i], positions[i].x, 0, positions[i].w, color, style, canvasFontSize);
     }
   } else if (style.animation === 'karaoke-fill') {
     for (let i = 0; i < words.length; i += 1) {
       const word = words[i];
       const pos = positions[i];
       if (timeMs >= word.end) {
-        drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, style.highlightColor, style);
+        drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, style.highlightColor, style, canvasFontSize);
       } else if (timeMs <= word.start) {
-        drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, style.baseColor, style);
+        drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, style.baseColor, style, canvasFontSize);
       } else {
         const progress = Math.max(0, Math.min(1, (timeMs - word.start) / Math.max(1, word.end - word.start)));
-        drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, style.baseColor, style);
+        drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, style.baseColor, style, canvasFontSize);
         ctx.save();
         ctx.beginPath();
-        ctx.rect(pos.x - style.outlineWidth - 2, -style.fontSize, (pos.w + style.outlineWidth + 4) * progress, style.fontSize * 2);
+        ctx.rect(pos.x - style.outlineWidth - 2, -canvasFontSize, (pos.w + style.outlineWidth + 4) * progress, canvasFontSize * 2);
         ctx.clip();
-        drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, style.highlightColor, style);
+        drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, style.highlightColor, style, canvasFontSize);
         ctx.restore();
       }
     }
@@ -280,7 +307,7 @@ export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '
     for (let i = 0; i < words.length; i += 1) {
       const pos = positions[i];
       if (i !== activeIndex) {
-        drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, style.baseColor, style);
+        drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, style.baseColor, style, canvasFontSize);
       } else {
         const elapsed = Math.max(0, timeMs - words[i].start);
         const t = Math.min(1, elapsed / 110);
@@ -290,7 +317,7 @@ export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '
         ctx.save();
         ctx.translate(pos.x + pos.w / 2, 0);
         ctx.scale(scale, scale);
-        drawStyledWord(ctx, labels[i], -pos.w / 2, 0, pos.w, style.highlightColor, style);
+        drawStyledWord(ctx, labels[i], -pos.w / 2, 0, pos.w, style.highlightColor, style, canvasFontSize);
         ctx.restore();
       }
     }
@@ -301,14 +328,14 @@ export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '
       const alpha = isCurrent ? Math.min(1, Math.max(0.15, (timeMs - words[i].start) / 65)) : 1;
       ctx.save();
       ctx.globalAlpha = alpha;
-      drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, isCurrent ? style.highlightColor : style.baseColor, style);
+      drawStyledWord(ctx, labels[i], pos.x, 0, pos.w, isCurrent ? style.highlightColor : style.baseColor, style, canvasFontSize);
       ctx.restore();
     }
   } else {
     // word-highlight
     for (let i = 0; i < words.length; i += 1) {
       const color = i === activeIndex ? style.highlightColor : style.baseColor;
-      drawStyledWord(ctx, labels[i], positions[i].x, 0, positions[i].w, color, style);
+      drawStyledWord(ctx, labels[i], positions[i].x, 0, positions[i].w, color, style, canvasFontSize);
     }
   }
 

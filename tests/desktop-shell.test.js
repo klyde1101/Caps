@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
-import { IPC_CHANNELS, validateStartRequest } from '../src/desktop/ipc-contract.js';
+import { runInNewContext } from 'node:vm';
+import { DesktopRequestError, IPC_CHANNELS, serializeError, validateBatchRequests, validateKaraokeExportRequest, validateOutputPath, validateStartRequest } from '../src/desktop/ipc-contract.js';
+import { cancelledError } from '../src/errors.js';
 import { inspectLocalModel } from '../src/whisperx-runner.js';
 import { JobController } from '../src/desktop/job-controller.js';
 import { resolveDesktopRuntimeRequest } from '../src/desktop/runtime-request.js';
@@ -42,6 +44,130 @@ test('desktop IPC accepts only the exact renderer window and main frame', async 
   assert.doesNotMatch(main, /url\.startsWith\('file:\/\/'\)/);
 });
 
+const karaokeTimeline = {
+  cues: [{ start: 0, end: 500, text: 'Hello' }],
+  orientation: '9:16',
+  inputPath: join(tmpdir(), 'karaoke-source.mp4')
+};
+
+function deferred() {
+  let release;
+  const promise = new Promise(resolve => { release = resolve; });
+  return { promise, release };
+}
+
+async function karaokeExportIpc({ getTimeline = () => karaokeTimeline, readSettings, exportMp4 }) {
+  const main = await readFile(join(projectRoot, 'src', 'desktop', 'main.js'), 'utf8');
+  const section = (first, last) => main.slice(main.indexOf(first), main.indexOf(last, main.indexOf(first)));
+  const handlers = new Map();
+  const rendererUrl = 'file:///caps/index.html';
+  const senderFrame = { url: rendererUrl };
+  const sender = { mainFrame: senderFrame, isDestroyed: () => false };
+  const event = { sender, senderFrame };
+  const source = [
+    'let activeKaraokeExport;',
+    section('function assertTrustedSender(', 'async function resolveRuntimeRequests('),
+    section('function safeHandler(', 'async function scheduleEnginePrewarm('),
+    section('  ipcMain.handle(IPC_CHANNELS.EXPORT_KARAOKE_MP4,', '  ipcMain.handle(IPC_CHANNELS.SAVE_CAPTIONS,')
+  ].join('\n');
+  runInNewContext(source, {
+    IPC_CHANNELS, DesktopRequestError, AbortController, cancelledError, serializeError, resolve,
+    validateKaraokeExportRequest, validateOutputPath, rendererUrl,
+    mainWindow: { webContents: sender, setProgressBar() {} },
+    ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+    previews: { karaokeTimeline: getTimeline }, settings: { read: readSettings }, exportKaraokeMp4: exportMp4
+  });
+  return {
+    export: () => handlers.get(IPC_CHANNELS.EXPORT_KARAOKE_MP4)(event, {
+      previewToken: 'preview', outputPath: join(tmpdir(), 'karaoke-output.mp4')
+    }),
+    cancel: () => handlers.get(IPC_CHANNELS.CANCEL_KARAOKE_EXPORT)(event)
+  };
+}
+
+test('karaoke IPC rejects a second export while settings are pending and cancels the only exporter', async () => {
+  const enteredSettings = deferred();
+  const settings = deferred();
+  const exports = deferred();
+  const signals = [];
+  const ipc = await karaokeExportIpc({
+    readSettings: () => { enteredSettings.release(); return settings.promise; },
+    exportMp4: async ({ signal }) => {
+      signals.push(signal);
+      await exports.promise;
+      if (signal.aborted) throw cancelledError(signal.reason);
+    }
+  });
+
+  const first = ipc.export();
+  await enteredSettings.promise;
+  const second = ipc.export();
+  settings.release({});
+  await new Promise(resolve => setImmediate(resolve));
+  const cancel = await ipc.cancel();
+  const aborted = signals.map(signal => signal.aborted);
+  exports.release();
+  const [firstResult, secondResult] = await Promise.all([first, second]);
+
+  assert.equal(cancel.value, true);
+  assert.equal(secondResult.error?.code, 'JOB_ACTIVE', 'Exporter signals after Cancel: ' + JSON.stringify(aborted));
+  assert.match(secondResult.error.message, /already running/);
+  assert.deepEqual(aborted, [true]);
+  assert.equal(firstResult.error?.code, 'CANCELLED');
+  assert.equal((await ipc.cancel()).value, false);
+});
+
+for (const stage of ['timeline', 'settings']) {
+  test('karaoke IPC can cancel during ' + stage + ' preparation and releases the export lock', async () => {
+    const enteredPreparation = deferred();
+    const preparation = deferred();
+    let exports = 0;
+    const hold = () => { enteredPreparation.release(); return preparation.promise; };
+    const ipc = await karaokeExportIpc({
+      getTimeline: stage === 'timeline' ? hold : undefined,
+      readSettings: stage === 'settings' ? hold : async () => ({}),
+      exportMp4: async () => { exports++; return { completed: true }; }
+    });
+
+    const first = ipc.export();
+    await enteredPreparation.promise;
+    const cancel = await ipc.cancel();
+    preparation.release(stage === 'timeline' ? karaokeTimeline : {});
+    const result = await first;
+
+    assert.equal(cancel.value, true);
+    assert.equal(result.error?.code, 'CANCELLED');
+    assert.equal(exports, 0);
+    assert.equal((await ipc.cancel()).value, false);
+    assert.equal((await ipc.export()).value.completed, true);
+    assert.equal(exports, 1);
+  });
+}
+
+test('karaoke IPC releases the export lock after preparation and rendering failures', async () => {
+  let failTimeline = true;
+  let failExport = true;
+  const ipc = await karaokeExportIpc({
+    getTimeline: async () => {
+      if (failTimeline) throw new DesktopRequestError('INVALID_REQUEST', 'Could not load the timeline.');
+      return karaokeTimeline;
+    },
+    readSettings: async () => ({}),
+    exportMp4: async () => {
+      if (failExport) throw new Error('Could not render the export.');
+      return { completed: true };
+    }
+  });
+
+  assert.equal((await ipc.export()).error?.message, 'Could not load the timeline.');
+  assert.equal((await ipc.cancel()).value, false);
+  failTimeline = false;
+  assert.equal((await ipc.export()).error?.message, 'Could not render the export.');
+  assert.equal((await ipc.cancel()).value, false);
+  failExport = false;
+  assert.equal((await ipc.export()).value.completed, true);
+});
+
 test('desktop job requests accept supported absolute paths and settings', () => {
   const request = validateStartRequest({
     inputPath: 'C:\\Media\\clip.mp4',
@@ -62,6 +188,72 @@ test('desktop job validation supports runtime device values', () => {
   assert.doesNotThrow(() => validateStartRequest({ inputPath: 'C:\\Media\\clip.mp4', device: 'mps' }));
   assert.throws(() => validateStartRequest({ inputPath: 'C:\\Media\\clip.mp4', device: 'directml' }), { code: 'INVALID_REQUEST' });
   assert.throws(() => validateStartRequest({ inputPath: 'C:\\Media\\clip.mp4', deviceIndex: 16 }), { code: 'INVALID_REQUEST' });
+});
+
+test('starting a Small CUDA queue refreshes free VRAM while passive diagnostics use the cache', async () => {
+  const main = await readFile(join(projectRoot, 'src', 'desktop', 'main.js'), 'utf8');
+  const section = (first, last) => main.slice(main.indexOf(first), main.indexOf(last, main.indexOf(first)));
+  const source = [
+    'let diagnosticsCache, diagnosticsPromise, admittingJobs = 0;',
+    section('async function getDiagnostics(', 'async function scheduleEnginePrewarm(')
+      .replace("import('./runtime-request.js')", 'runtimeRequestModule'),
+    section('function registerIpcHandlers(', 'function createSplashWindow('),
+    'registerIpcHandlers(settings);'
+  ].join('\n');
+  let freeMemoryBytes = 1e9;
+  let probes = 0;
+  const modelPath = join(tmpdir(), 'caps-model-fixture', 'small');
+  const handlers = new Map();
+  const rendererUrl = 'file:///caps/index.html';
+  const senderFrame = { url: rendererUrl };
+  const sender = { mainFrame: senderFrame };
+  const event = { sender, senderFrame };
+  runInNewContext(source, {
+    IPC_CHANNELS, serializeError, validateBatchRequests, rendererUrl,
+    mainWindow: { webContents: sender, setProgressBar() {}, isFocused: () => true },
+    ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) },
+    settings: { read: async () => ({ device: 'cuda', model: 'small' }) },
+    collectDiagnostics: async () => {
+      probes++;
+      return { cuda: { devices: [{ index: 0, freeMemoryBytes }] }, runtimes: { cuda: { available: true }, cpu: { available: true } } };
+    },
+    runtimeRequestModule: {
+      resolveDesktopRuntimeRequest: (request, dependencies) => resolveDesktopRuntimeRequest(request, {
+        ...dependencies,
+        resolveModelSelection: () => modelPath,
+        inspectModel: model => ({ model, type: 'path', valid: true })
+      })
+    },
+    prepareOutput: async () => {},
+    modelDownloads: { deleting: false },
+    createJobEventForwarder: () => ({ flush() {} }),
+    jobs: { startQueue: async requests => requests }
+  });
+
+  const readDiagnostics = () => handlers.get(IPC_CHANNELS.GET_DIAGNOSTICS)(event);
+  const availableVram = async () => (await readDiagnostics()).value.cuda.devices[0].freeMemoryBytes;
+  assert.equal(await availableVram(), 1e9);
+  freeMemoryBytes = 8e9;
+  assert.equal(await availableVram(), 1e9);
+  assert.equal(probes, 1);
+
+  const result = await handlers.get(IPC_CHANNELS.START_QUEUE)(event, [{
+    inputPath: join(tmpdir(), 'caps-queue-source.mp4'),
+    outputPath: join(tmpdir(), 'caps-queue-output.srt'),
+    model: 'small',
+    device: 'cuda'
+  }]);
+  assert.equal(result.ok, true, result.error?.message);
+  assert.equal(result.value[0].device, 'cuda');
+  assert.equal(result.value[0].model, modelPath);
+  assert.equal(await availableVram(), 8e9);
+
+  const subtitleResult = await handlers.get(IPC_CHANNELS.START_QUEUE)(event, [{
+    inputPath: join(tmpdir(), 'caps-queue-source.srt'),
+    outputPath: join(tmpdir(), 'caps-queue-output.srt')
+  }]);
+  assert.equal(subtitleResult.ok, true, subtitleResult.error?.message);
+  assert.equal(probes, 2);
 });
 
 test('job controller prevents concurrent jobs and waits for cancellation', async () => {

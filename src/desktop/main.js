@@ -23,6 +23,7 @@ import { createWarmTranscriberPool } from '../warm-transcriber.js';
 import { AVAILABLE_MODELS, NO_MODEL, modelLabel } from '../model-catalog.js';
 
 import { captionOutputPath, karaokeOutputPath } from '../captions/output-path.js';
+import { cancelledError } from '../errors.js';
 import { exportKaraokeMp4 } from '../karaoke/mp4-exporter.js';
 import { listSystemFonts } from './system-fonts.js';
 
@@ -170,7 +171,7 @@ function assertTrustedSender(event) {
   if (!trusted) throw Object.assign(new Error('Untrusted IPC sender.'), { code: 'UNTRUSTED_SENDER' });
 }
 
-async function resolveRuntimeRequests(requests, fresh = true) {
+async function resolveRuntimeRequests(requests, fresh = false) {
   const { resolveDesktopRuntimeRequest } = await import('./runtime-request.js');
   const media = requests.find(request => !/\.srt$/i.test(request.inputPath));
   if (!media) return requests;
@@ -272,22 +273,6 @@ function registerIpcHandlers(settings) {
     return { path: request.inputPath, name: basename(request.inputPath), extension: extname(request.inputPath).slice(1).toUpperCase(), size: details.size };
   }));
 
-  ipcMain.handle(IPC_CHANNELS.SUGGEST_OUTPUT, safeHandler(async (_event, inputPath, mode, orientation) => {
-    const request = validateStartRequest({ inputPath, mode, grouping: { orientation } });
-    return captionOutputPath(request.inputPath, request.grouping?.orientation);
-  }));
-
-  ipcMain.handle(IPC_CHANNELS.START_JOB, jobHandler(async (event, value) => {
-    const [request] = await resolveRuntimeRequests([validateStartRequest(value)]);
-    const finalOutputPath = await prepareOutput({ inputPath: request.inputPath, outputPath: request.outputPath ?? captionOutputPath(request.inputPath, request.grouping?.orientation), overwrite: request.overwrite });
-    const forwarder = createJobEventForwarder((type, payload) => { if (type !== 'log') { if (Number.isFinite(payload.percent) && payload.percent > 0 && !payload.indeterminate) mainWindow?.setProgressBar(Math.min(.99, payload.percent / 100)); else mainWindow?.setProgressBar(2, { mode: 'indeterminate' }); } event.sender.send(type === 'log' ? IPC_CHANNELS.JOB_LOG : IPC_CHANNELS.JOB_PROGRESS, payload); });
-    try {
-      return await jobs.start({ ...request, outputPath: finalOutputPath }, { onProgress: forwarder.progress, onLog: forwarder.log });
-    } finally {
-      forwarder.flush();
-    }
-  }));
-
   ipcMain.handle(IPC_CHANNELS.CHECK_BATCH, safeHandler(async (_event, values) => {
     const requests = validateBatchRequests(values);
     const conflicts = [];
@@ -301,19 +286,6 @@ function registerIpcHandlers(settings) {
       }
     }
     return { conflicts };
-  }));
-
-  ipcMain.handle(IPC_CHANNELS.START_BATCH, jobHandler(async (event, values) => {
-    const requests = await resolveRuntimeRequests(validateBatchRequests(values));
-    for (const request of requests) {
-      await prepareOutput({ inputPath: request.inputPath, outputPath: request.outputPath, overwrite: request.overwrite });
-    }
-    const forwarder = createJobEventForwarder((type, payload) => { if (type !== 'log') { if (Number.isFinite(payload.percent) && payload.percent > 0 && !payload.indeterminate) mainWindow?.setProgressBar(Math.min(.99, payload.percent / 100)); else mainWindow?.setProgressBar(2, { mode: 'indeterminate' }); } event.sender.send(type === 'log' ? IPC_CHANNELS.JOB_LOG : IPC_CHANNELS.JOB_PROGRESS, payload); });
-    try {
-      return await jobs.start({ requests }, { onProgress: forwarder.progress, onLog: forwarder.log });
-    } finally {
-      forwarder.flush();
-    }
   }));
 
   const prepareQueueRequests = async (values, fresh = true) => {
@@ -394,44 +366,58 @@ function registerIpcHandlers(settings) {
   ipcMain.handle(IPC_CHANNELS.EXPORT_KARAOKE_MP4, safeHandler(async (event, rawRequest) => {
     if (activeKaraokeExport) throw Object.assign(new Error('A karaoke video export is already running.'), { code: 'JOB_ACTIVE' });
     const request = validateKaraokeExportRequest(rawRequest);
-    const timeline = await previews.karaokeTimeline(request.previewToken);
-    const cues = Array.isArray(request.cues) && request.cues.length ? request.cues : timeline.cues;
-    const orientation = request.orientation ?? timeline.orientation;
-    const storedSettings = await settings.read().catch(() => ({}));
-    const outputPath = validateOutputPath(request.outputPath ?? karaokeOutputPath(timeline.inputPath || timeline.outputPath, orientation, storedSettings.outputSuffix));
-    if (timeline.inputPath && resolve(timeline.inputPath).toLowerCase() === resolve(outputPath).toLowerCase()) {
-      throw new DesktopRequestError('INVALID_REQUEST', 'Input and output must be different files.');
-    }
     const controller = new AbortController();
-    mainWindow?.setProgressBar(2, { mode: 'indeterminate' });
-    const exportPromise = exportKaraokeMp4({
-      cues,
-      style: request.style,
-      orientation,
-      outputPath,
-      inputPath: timeline.inputPath,
-      wordMetrics: request.wordMetrics,
-      signal: controller.signal,
-      onProgress: (progress) => {
-        if (Number.isFinite(progress.percent) && progress.percent > 0) {
-          mainWindow?.setProgressBar(Math.min(0.99, progress.percent / 100));
-        }
-        if (!event.sender.isDestroyed()) {
-          event.sender.send(IPC_CHANNELS.KARAOKE_EXPORT_PROGRESS, { previewToken: request.previewToken, ...progress });
-        }
+    const { signal } = controller;
+    let progressStarted = false;
+    // Reserve the export before preparation starts so Cancel and quit can see the full operation.
+    const promise = Promise.resolve().then(async () => {
+      signal.throwIfAborted();
+      const timeline = await previews.karaokeTimeline(request.previewToken);
+      signal.throwIfAborted();
+      const cues = Array.isArray(request.cues) && request.cues.length ? request.cues : timeline.cues;
+      const orientation = request.orientation ?? timeline.orientation;
+      const storedSettings = await settings.read().catch(() => ({}));
+      signal.throwIfAborted();
+      const outputPath = validateOutputPath(request.outputPath ?? karaokeOutputPath(timeline.inputPath || timeline.outputPath, orientation, storedSettings.outputSuffix));
+      if (timeline.inputPath && resolve(timeline.inputPath).toLowerCase() === resolve(outputPath).toLowerCase()) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'Input and output must be different files.');
       }
+      progressStarted = true;
+      mainWindow?.setProgressBar(2, { mode: 'indeterminate' });
+      return exportKaraokeMp4({
+        cues,
+        style: request.style,
+        orientation,
+        outputPath,
+        inputPath: timeline.inputPath,
+        wordMetrics: request.wordMetrics,
+        device: storedSettings.device ?? 'auto',
+        deviceIndex: storedSettings.deviceIndex ?? 0,
+        signal,
+        onProgress: (progress) => {
+          if (Number.isFinite(progress.percent) && progress.percent > 0) {
+            mainWindow?.setProgressBar(Math.min(0.99, progress.percent / 100));
+          }
+          if (!event.sender.isDestroyed()) {
+            event.sender.send(IPC_CHANNELS.KARAOKE_EXPORT_PROGRESS, { previewToken: request.previewToken, ...progress });
+          }
+        }
+      });
     });
-    activeKaraokeExport = { controller, promise: exportPromise };
+    activeKaraokeExport = { controller, promise };
     try {
-      return await exportPromise;
+      return await promise;
+    } catch (error) {
+      signal.throwIfAborted();
+      throw error;
     } finally {
-      if (activeKaraokeExport?.controller === controller) activeKaraokeExport = undefined;
-      mainWindow?.setProgressBar(-1);
+      activeKaraokeExport = undefined;
+      if (progressStarted) mainWindow?.setProgressBar(-1);
     }
   }));
   ipcMain.handle(IPC_CHANNELS.CANCEL_KARAOKE_EXPORT, safeHandler(async () => {
     if (!activeKaraokeExport) return false;
-    activeKaraokeExport.controller.abort();
+    activeKaraokeExport.controller.abort(cancelledError());
     return true;
   }));
   ipcMain.handle(IPC_CHANNELS.SAVE_CAPTIONS, safeHandler(async (_event, request) => previews.save(request)));
@@ -561,7 +547,7 @@ app.on('will-quit', (event) => {
   const previewShutdown = mediaPreviews.close();
   clearTimeout(updateTimer); clearInterval(updateInterval);
   const pendingExport = activeKaraokeExport?.promise;
-  activeKaraokeExport?.controller.abort();
+  activeKaraokeExport?.controller.abort(cancelledError());
   void Promise.allSettled([
     jobs.active ? jobs.cancelAndWait() : Promise.resolve(),
     previewShutdown,

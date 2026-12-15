@@ -160,3 +160,27 @@ test('failed prewarm discards the broken engine without poisoning later acquire'
   await leased.close();
   await pool.shutdown();
 });
+
+test('prewarm with empty whisperxPath is reused by acquire with undefined whisperxPath', async () => {
+  const engines = [];
+  const pool = createWarmTranscriberPool({
+    factory: async options => {
+      const engine = {
+        options, warms: 0, resets: 0, closes: 0,
+        async warm() { engine.warms++; },
+        async transcribe() {}, async align() { return []; },
+        async reset() { engine.resets++; }, async close() { engine.closes++; }
+      };
+      engines.push(engine);
+      return engine;
+    }
+  });
+  await pool.prewarm({ whisperxPath: '', device: 'cuda', deviceIndex: 0, computeType: 'default' });
+  const leased = await pool.acquire({ whisperxPath: undefined, device: 'cuda', deviceIndex: 0, computeType: 'default' });
+  assert.equal(engines.length, 1);
+  assert.equal(engines[0].warms, 1);
+  assert.equal(engines[0].closes, 0);
+  await leased.transcribe('clip');
+  await leased.close();
+  await pool.shutdown();
+});

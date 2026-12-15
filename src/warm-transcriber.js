@@ -5,7 +5,7 @@ export function createWarmTranscriberPool({ factory = async options =>
   schedule = setTimeout, unschedule = clearTimeout } = {}) {
   let cached;
   let shuttingDown = false;
-  const cacheKey = (options = {}) => JSON.stringify([options.whisperxPath, options.device, options.deviceIndex, options.computeType, options.cpuThreads]);
+  const cacheKey = (options = {}) => JSON.stringify([options.whisperxPath || undefined, options.device, options.deviceIndex, options.computeType, options.cpuThreads]);
   async function dispose(entry) {
     if (!entry) return;
     if (cached === entry) cached = undefined;

@@ -102,7 +102,7 @@ export async function createQueueTranscriber(options = {}) {
         runtimeOptions.device = 'cpu';
         runtimeOptions.computeType = 'default';
       } else if (automatic && runtimeOptions.device === 'cuda') runtimeOptions.device = 'auto';
-      const key = JSON.stringify([runtimeOptions.whisperxPath, runtimeOptions.device, runtimeOptions.deviceIndex, runtimeOptions.computeType]);
+      const key = JSON.stringify([runtimeOptions.whisperxPath || undefined, runtimeOptions.device, runtimeOptions.deviceIndex, runtimeOptions.computeType]);
       if (!workers.has(key)) workers.set(key, await factory(runtimeOptions));
       await workers.get(key).warmup?.();
     },
@@ -115,7 +115,7 @@ export async function createQueueTranscriber(options = {}) {
         runtimeOptions.device = 'cpu';
         runtimeOptions.computeType = 'default';
       } else if (automatic && runtimeOptions.device === 'cuda') runtimeOptions.device = 'auto';
-      const key = JSON.stringify([runtimeOptions.whisperxPath, runtimeOptions.device, runtimeOptions.deviceIndex, runtimeOptions.computeType]);
+      const key = JSON.stringify([runtimeOptions.whisperxPath || undefined, runtimeOptions.device, runtimeOptions.deviceIndex, runtimeOptions.computeType]);
       for (const [otherKey, worker] of workers) if (key !== otherKey) await worker.release();
       try {
         if (!workers.has(key)) workers.set(key, await factory(runtimeOptions));

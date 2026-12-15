@@ -100,6 +100,7 @@ const modelDownloads = new ModelDownloadManager({
     for (const [id, state] of Object.entries(snapshot.models)) {
       if (state.state === 'installed' && !installedDownloadIds.has(id)) {
         installedDownloadIds.add(id); diagnosticsCache = undefined;
+        void scheduleEnginePrewarm();
       }
       if (state.state !== 'installed' && installedDownloadIds.delete(id)) diagnosticsCache = undefined;
     }
@@ -208,7 +209,7 @@ async function scheduleEnginePrewarm() {
     }, { diagnostics });
     if (jobs.active || admittingJobs > 0 || modelDownloads.deleting) return;
     await warmTranscribers.prewarm({
-      whisperxPath: resolved.whisperxPath,
+      whisperxPath: resolved.whisperxPath || undefined,
       device: resolved.device,
       deviceIndex: resolved.deviceIndex,
       computeType: resolved.computeType,
@@ -439,6 +440,7 @@ function registerIpcHandlers(settings) {
   ipcMain.handle(IPC_CHANNELS.SAVE_SETTINGS, safeHandler(async (_event, value) => {
     const saved = await settings.save(value);
     diagnosticsCache = undefined;
+    void scheduleEnginePrewarm();
     return saved;
   }));
   ipcMain.handle(IPC_CHANNELS.OPEN_OUTPUT_FOLDER, safeHandler(async (_event, outputPath) => {

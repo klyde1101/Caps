@@ -4,6 +4,8 @@
 #processing-view {
   gap: var(--s-5);
   max-width: 960px;
+  margin-inline: auto;
+  justify-content: center;
 }
 
 .processing-heading {

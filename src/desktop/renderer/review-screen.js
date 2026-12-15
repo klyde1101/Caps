@@ -1,6 +1,83 @@
+const ORIENTATION_RATIOS = Object.freeze({
+  '9:16': 9 / 16,
+  '4:5': 4 / 5,
+  '16:9': 16 / 9
+});
+
+export function computePlayerStageSize({
+  workspaceWidth,
+  workspaceHeight,
+  controlsHeight = 110,
+  statusHeight = 0,
+  gap = 16,
+  borderH = 2,
+  borderV = 2,
+  orientation = '9:16'
+}) {
+  const ratio = ORIENTATION_RATIOS[orientation] ?? ORIENTATION_RATIOS['9:16'];
+  const maxStageHeight = Math.max(160, Math.floor(workspaceHeight - controlsHeight - statusHeight - borderV));
+  const minEditorWidth = Math.min(440, Math.floor(workspaceWidth * 0.42));
+  const maxPanelWidth = Math.max(240, Math.min(workspaceWidth - minEditorWidth - gap, Math.floor(workspaceWidth * 0.62)));
+  const maxStageWidth = Math.max(238, maxPanelWidth - borderH);
+
+  let stageHeight = maxStageHeight;
+  let stageWidth = stageHeight * ratio;
+  if (stageWidth > maxStageWidth) {
+    stageWidth = maxStageWidth;
+    stageHeight = stageWidth / ratio;
+  }
+
+  const width = Math.max(1, Math.round(stageWidth));
+  const height = Math.max(1, Math.round(stageHeight));
+  return {
+    stageWidth: width,
+    stageHeight: height,
+    panelWidth: width + borderH
+  };
+}
+
 export function mountReviewScreen() {
   const root = document.querySelector('#completed-view');
+  const workspace = root.querySelector('.editor-workspace');
+  const player = root.querySelector('#caption-player');
+  const controls = root.querySelector('.player-controls');
+  const mediaStatus = root.querySelector('#media-status');
   const batch = root.querySelector('#batch-results');
+
+  let layoutRaf = 0;
+  const applyPlayerLayout = () => {
+    layoutRaf = 0;
+    if (!workspace || !player || !controls || root.hidden || document.fullscreenElement === player) return;
+    const workspaceWidth = workspace.clientWidth;
+    const workspaceHeight = workspace.clientHeight;
+    if (workspaceWidth <= 0 || workspaceHeight <= 0) return;
+    const gap = parseFloat(getComputedStyle(workspace).columnGap) || 16;
+    const controlsHeight = controls.offsetHeight || 110;
+    const statusHeight = mediaStatus && !mediaStatus.hidden ? mediaStatus.offsetHeight + 8 : 0;
+    const { stageWidth, stageHeight, panelWidth } = computePlayerStageSize({
+      workspaceWidth,
+      workspaceHeight,
+      controlsHeight,
+      statusHeight,
+      gap,
+      orientation: root.dataset.orientation || '9:16'
+    });
+    workspace.style.setProperty('--player-panel-width', `${panelWidth}px`);
+    workspace.style.setProperty('--player-stage-width', `${stageWidth}px`);
+    workspace.style.setProperty('--player-stage-height', `${stageHeight}px`);
+  };
+  const schedulePlayerLayout = () => {
+    if (layoutRaf) return;
+    layoutRaf = requestAnimationFrame(applyPlayerLayout);
+  };
+  if (workspace) new ResizeObserver(schedulePlayerLayout).observe(workspace);
+  if (controls) new ResizeObserver(schedulePlayerLayout).observe(controls);
+  if (mediaStatus) {
+    new ResizeObserver(schedulePlayerLayout).observe(mediaStatus);
+    new MutationObserver(schedulePlayerLayout).observe(mediaStatus, { attributes: true, attributeFilter: ['hidden'] });
+  }
+  new MutationObserver(schedulePlayerLayout).observe(root, { attributes: true, attributeFilter: ['hidden', 'data-orientation'] });
+  document.addEventListener('fullscreenchange', schedulePlayerLayout);
   const revealSelectedFile = () => {
     const selected = batch.querySelector('[aria-pressed="true"]');
     if (!selected || root.hidden || batch.hidden) return;

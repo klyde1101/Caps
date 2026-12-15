@@ -5,10 +5,11 @@ import vm from 'node:vm';
 import { captionLayout, CAPTION_FONTS } from '../src/captions/layout.js';
 import { AVAILABLE_MODELS, modelCompatibility, modelLabel } from '../src/model-catalog.js';
 import { modelInstalled } from '../src/desktop/renderer/generation-availability.js';
+import { computePlayerStageSize } from '../src/desktop/renderer/review-screen.js';
 
 const root = new URL('../src/desktop/renderer/', import.meta.url);
-const [source, html, css, tokens] = await Promise.all(
-  ['app.js', 'index.html', 'ready.css', 'tokens.css'].map((file) => readFile(new URL(file, root), 'utf8'))
+const [source, html, css, tokens, baseCss, processingCss, reviewCss] = await Promise.all(
+  ['app.js', 'index.html', 'ready.css', 'tokens.css', 'base.css', 'processing.css', 'review.css'].map((file) => readFile(new URL(file, root), 'utf8'))
 );
 function functionSource(name) {
   const start = source.search(new RegExp(`(?:async )?function ${name}\\(`));
@@ -121,4 +122,35 @@ test('deleting the selected model chooses an installed fallback and persists onl
   assert.equal(applied, snapshot); assert.equal(saved.model, 'small'); assert.equal(saved.fontSize, 65);
   assert.equal(context.settings.model, 'small'); assert.equal(selected.value, 'small');
   assert.equal(context.deletingModel, false); assert.equal(updates, 2);
+});
+
+test('Creating Captions and centered views are centered horizontally and vertically', () => {
+  assert.match(processingCss, /#processing-view\s*\{[^}]*margin-inline:\s*auto;/s);
+  assert.match(processingCss, /#processing-view\s*\{[^}]*justify-content:\s*center;/s);
+  assert.match(baseCss, /\.view\.centered\s*\{[^}]*margin-inline:\s*auto;/s);
+});
+
+test('review player stage maintains exact aspect ratios on the left while leaving space for captions on the right', () => {
+  assert.doesNotMatch(reviewCss, /@media\s*\(max-width:\s*1080px\)/);
+  assert.match(reviewCss, /#caption-video\s*\{[^}]*object-fit:\s*contain;/s);
+  const viewports = [
+    { workspaceWidth: 952, workspaceHeight: 520 },
+    { workspaceWidth: 1132, workspaceHeight: 640 },
+    { workspaceWidth: 1872, workspaceHeight: 900 }
+  ];
+  const expected = { '9:16': 9 / 16, '4:5': 4 / 5, '16:9': 16 / 9 };
+  for (const { workspaceWidth, workspaceHeight } of viewports) {
+    for (const [orientation, targetRatio] of Object.entries(expected)) {
+      const { stageWidth, stageHeight, panelWidth } = computePlayerStageSize({
+        workspaceWidth,
+        workspaceHeight,
+        controlsHeight: 110,
+        orientation
+      });
+      const actualRatio = stageWidth / stageHeight;
+      assert.ok(Math.abs(actualRatio - targetRatio) < 0.01, `${orientation} @ ${workspaceWidth}x${workspaceHeight}: ${stageWidth}x${stageHeight} (${actualRatio.toFixed(4)} vs ${targetRatio.toFixed(4)})`);
+      assert.ok(workspaceWidth - panelWidth - 16 >= 380, `captions editor width too narrow for ${orientation} @ ${workspaceWidth}x${workspaceHeight}`);
+      assert.ok(stageHeight + 110 + 2 <= workspaceHeight, `player overflows height for ${orientation} @ ${workspaceWidth}x${workspaceHeight}`);
+    }
+  }
 });

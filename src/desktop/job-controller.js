@@ -1,6 +1,7 @@
 import { DesktopRequestError } from './ipc-contract.js';
 import { randomUUID } from 'node:crypto';
 import { basename, extname } from 'node:path';
+import { readAlignedSrt } from '../transcription-runner.js';
 
 export class JobController {
   #active;
@@ -139,15 +140,16 @@ export class JobController {
       queue.accepting = false;
       this.#publish(queue);
       checkCancelled();
-      const aligned = new Map((transcriber ? await transcriber.align() : []).map((item) => [item.fileIndex, item.srt]));
+      const aligned = new Map((transcriber ? await transcriber.align() : []).map((item) => [item.fileIndex, item]));
       for (const item of queue.items) {
         checkCancelled();
-        if (extname(item.request.inputPath).toLowerCase() !== '.srt' && typeof aligned.get(item.index) !== 'string') {
-          throw Object.assign(new Error('The queue did not return aligned words for every media file.'), { code: 'TRANSCRIPTION_FAILED' });
-        }
+        const alignedSrt = extname(item.request.inputPath).toLowerCase() === '.srt'
+          ? undefined
+          : await readAlignedSrt(aligned.get(item.index), signal);
+        checkCancelled();
         this.#setState(item, 'active');
         this.#publish(queue);
-        const result = await this.#generate({ ...item.request, alignedSrt: aligned.get(item.index), signal,
+        const result = await this.#generate({ ...item.request, alignedSrt, signal,
           onLog: callbacks.onLog, onProgress: (event) => progress(item, event) });
         checkCancelled();
         this.#setState(item, 'complete');

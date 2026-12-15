@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import {createQueueTranscriber} from '../src/queue-transcriber.js';
 import {modelCompatibility} from '../src/model-catalog.js';
 import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createPreviewStore} from '../src/desktop/preview-store.js';
+import {runWhisperxProcess} from '../src/whisperx-runner.js';
+import {ERROR_CODES} from '../src/errors.js';
 
 test('Automatic retries a VRAM failure on CPU once and replays prior transcripts exactly once', async()=>{
  const created=[];
@@ -45,4 +48,27 @@ test('CUDA-to-CPU fallback reuses one default-computeType CPU worker across expl
   assert.deepEqual(created,[{device:'auto',computeType:'float16'},{device:'cpu',computeType:'default'}]);
   assert.deepEqual((await queue.align()).map(x=>x.fileIndex),[0,1,2,3]);
  }finally{await queue.close();}
+});
+
+test('runWhisperxProcess cancellation awaits confirmed child close before rejecting CANCELLED', async () => {
+  const controller = new AbortController();
+  const child = new EventEmitter();
+  child.pid = 4321;
+  child.stdout = new EventEmitter();
+  child.stderr = new EventEmitter();
+  let rejected = false;
+  const running = runWhisperxProcess('whisperx.exe', [], {
+    signal: controller.signal,
+    spawnProcess: () => child,
+    terminate: async () => {},
+    exitTimeoutMs: 2000
+  });
+  running.catch(() => { rejected = true; });
+
+  controller.abort();
+  await new Promise((resolve) => setTimeout(resolve, 25));
+  assert.equal(rejected, false, 'must wait for child close before settling CANCELLED');
+
+  child.emit('close', null);
+  await assert.rejects(running, { name: 'AbortError', code: ERROR_CODES.CANCELLED });
 });

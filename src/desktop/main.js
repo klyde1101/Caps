@@ -559,11 +559,13 @@ app.on('will-quit', (event) => {
     return;
   }
   event.preventDefault();
+  const previewShutdown = mediaPreviews.close();
   clearTimeout(updateTimer); clearInterval(updateInterval);
-  mediaPreviews.close();
   const pendingExport = activeKaraokeExport?.promise;
   activeKaraokeExport?.controller.abort();
   void Promise.allSettled([
+    jobs.active ? jobs.cancelAndWait() : Promise.resolve(),
+    previewShutdown,
     modelDownloads.shutdown(),
     warmTranscribers.shutdown(),
     appUpdates.shutdown(),

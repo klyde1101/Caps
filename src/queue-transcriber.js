@@ -70,9 +70,9 @@ export async function createWorker(options = {}) {
     async transcribe(request, fileIndex) {
       const selection = resolveModelSelection(request.model || defaultModel());
       await validateModelSelection(selection);
-      return send('transcribe', { path: request.inputPath, model: selection, fileIndex });
+      return send('transcribe', { path: request.inputPath, model: selection, fileIndex, cpuFallbackAllowed: request.cpuFallbackAllowed !== false });
     },
-    async align() { return (await send('align', { metrics: options.calibrate === true })).aligned; },
+    async align(alignOptions = {}) { return (await send('align', { metrics: options.calibrate === true, cpuFallbackAllowed: alignOptions.cpuFallbackAllowed !== false })).aligned; },
     async warmup() { await send('warmup'); },
     async release() { await send('release'); },
     async reset() { await send('reset'); },
@@ -92,6 +92,7 @@ export async function createQueueTranscriber(options = {}) {
   let cpuFallback = false;
   const recoverable = error => /CUDA_UNAVAILABLE|out of memory|out_of_memory|cublas|cudnn|cuda.*(?:error|failed|unavailable|driver)/i.test((error.stderr ?? '') + error.message);
   const factory = options.createWorker ?? createWorker;
+  const workerKey = (opts) => JSON.stringify([opts.whisperxPath || undefined, opts.device, opts.deviceIndex, opts.computeType]);
   return {
     async warm(request = {}) {
       const runtimeOptions = { ...options, ...Object.fromEntries(
@@ -102,7 +103,7 @@ export async function createQueueTranscriber(options = {}) {
         runtimeOptions.device = 'cpu';
         runtimeOptions.computeType = 'default';
       } else if (automatic && runtimeOptions.device === 'cuda') runtimeOptions.device = 'auto';
-      const key = JSON.stringify([runtimeOptions.whisperxPath || undefined, runtimeOptions.device, runtimeOptions.deviceIndex, runtimeOptions.computeType]);
+      const key = workerKey(runtimeOptions);
       if (!workers.has(key)) workers.set(key, await factory(runtimeOptions));
       await workers.get(key).warmup?.();
     },
@@ -115,7 +116,7 @@ export async function createQueueTranscriber(options = {}) {
         runtimeOptions.device = 'cpu';
         runtimeOptions.computeType = 'default';
       } else if (automatic && runtimeOptions.device === 'cuda') runtimeOptions.device = 'auto';
-      const key = JSON.stringify([runtimeOptions.whisperxPath || undefined, runtimeOptions.device, runtimeOptions.deviceIndex, runtimeOptions.computeType]);
+      const key = workerKey(runtimeOptions);
       for (const [otherKey, worker] of workers) if (key !== otherKey) await worker.release();
       try {
         if (!workers.has(key)) workers.set(key, await factory(runtimeOptions));
@@ -128,9 +129,9 @@ export async function createQueueTranscriber(options = {}) {
         await Promise.all([...workers.values()].map(worker => worker.close()));
         workers.clear();
         options.onOutput?.('CUDA unavailable or VRAM exhausted; retrying on CPU.\n', 'stderr');
-        const worker = await factory({ ...runtimeOptions, device: 'cpu', computeType: 'default' });
-        const cpuKey = JSON.stringify([runtimeOptions.whisperxPath, 'cpu', runtimeOptions.deviceIndex, 'default']);
-        workers.set(cpuKey, worker);
+        const cpuOptions = { ...runtimeOptions, device: 'cpu', computeType: 'default' };
+        const worker = await factory(cpuOptions);
+        workers.set(workerKey(cpuOptions), worker);
         for (const item of [...history, { request, fileIndex }]) await worker.transcribe(item.request, item.fileIndex);
         history.push({ request, fileIndex });
       }
@@ -138,18 +139,20 @@ export async function createQueueTranscriber(options = {}) {
     async align() {
       if (options.signal?.aborted) throw cancelledError(options.signal.reason);
       for (const worker of workers.values()) await worker.release();
+      const cpuFallbackAllowed = history.length > 0 && !history.some(({ request }) => (request.processingPolicy ?? request.device ?? options.device ?? 'auto') !== 'auto' || request.cpuFallbackAllowed === false);
       const aligned = [];
       try {
-        for (const worker of workers.values()) aligned.push(...await worker.align());
+        for (const worker of workers.values()) aligned.push(...await worker.align({ cpuFallbackAllowed }));
       } catch (error) {
-        if (options.signal?.aborted || cpuFallback || !recoverable(error) || !history.length || history.some(({request}) => (request.processingPolicy ?? request.device ?? options.device ?? 'auto') !== 'auto' || request.cpuFallbackAllowed === false)) throw error;
+        if (options.signal?.aborted || cpuFallback || !recoverable(error) || !cpuFallbackAllowed) throw error;
         cpuFallback = true;
         await Promise.all([...workers.values()].map(worker => worker.close()));
         workers.clear();
-        const worker = await factory({ ...options, device: 'cpu', computeType: 'default' });
-        workers.set('cpu-recovery', worker);
+        const cpuOptions = { ...options, device: 'cpu', computeType: 'default' };
+        const worker = await factory(cpuOptions);
+        workers.set(workerKey(cpuOptions), worker);
         for (const item of history) await worker.transcribe(item.request, item.fileIndex);
-        return worker.align();
+        return worker.align({ cpuFallbackAllowed: false });
       }
       return aligned;
     },

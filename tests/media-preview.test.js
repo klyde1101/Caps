@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { mkdtemp, mkdir, readdir, readFile, stat, utimes, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,6 +26,71 @@ async function cacheKey(inputPath) {
   const info = await stat(inputPath);
   return createHash('sha256').update(`${inputPath}:${info.size}:${info.mtimeMs}`).digest('hex');
 }
+
+test('closing immediately after an uncached request drains it without starting FFmpeg', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-preview-close-'));
+  try {
+    const clip = join(root, 'clip.mov');
+    await writeFile(clip, 'video');
+    let launches = 0;
+    let settled = false;
+    const launch = fakeFfmpeg(50);
+    const previews = createMediaPreview({
+      root,
+      inputForToken: () => clip,
+      ffmpeg: 'ffmpeg.exe',
+      start: (...args) => { launches += 1; return launch(...args); }
+    });
+
+    const request = previews.create('clip').catch(error => error).finally(() => { settled = true; });
+    await previews.close();
+    const settledAtShutdown = settled;
+    const result = await request;
+    assert.equal(launches, 0, 'FFmpeg must never start for this request');
+    assert.equal(settledAtShutdown, true, 'shutdown must drain the request');
+    assert.match(result?.message ?? '', /shutting down/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test('closing a running preview waits for FFmpeg to close and removes its partial file', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-preview-running-'));
+  try {
+    const clip = join(root, 'clip.mov');
+    await writeFile(clip, 'video');
+    const child = new EventEmitter();
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    let kills = 0;
+    child.kill = () => { kills += 1; };
+    const started = once(child, 'started');
+    const previews = createMediaPreview({
+      root,
+      inputForToken: () => clip,
+      ffmpeg: 'ffmpeg.exe',
+      start: (_command, args) => { child.emit('started', args.at(-1)); return child; }
+    });
+
+    const request = previews.create('clip').catch(error => error);
+    const [partial] = await started;
+    await writeFile(partial, 'partial');
+    let closed = false;
+    const closing = previews.close().then(() => { closed = true; });
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(kills, 1);
+      assert.equal(closed, false, 'shutdown must wait for the child close event');
+    } finally {
+      child.emit('close', 0);
+      await closing;
+    }
+    assert.match((await request)?.message ?? '', /shutting down/);
+    assert.deepEqual(await readdir(join(root, 'data', 'preview-cache')), []);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test('preview cache evicts oldest previews when exceeding maxCacheBytes and preserves cache-hit mtime', async () => {
   const root = await mkdtemp(join(tmpdir(), 'caps-preview-cache-'));

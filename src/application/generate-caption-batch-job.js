@@ -1,6 +1,6 @@
 import { basename, extname } from 'node:path';
 import { generateCaptionJob, prepareCaptionJob, JOB_STAGES } from './generate-caption-job.js';
-import { defaultModel, transcribeMediaBatch } from '../transcription-runner.js';
+import { defaultModel, readAlignedSrt, transcribeMediaBatch } from '../transcription-runner.js';
 import { ERROR_CODES, cancelledError, jobError } from '../errors.js';
 import { captionLayout } from '../captions/layout.js';
 import { createQueueTranscriber } from '../queue-transcriber.js';
@@ -76,12 +76,15 @@ export async function generateCaptionBatchJob(batch, dependencies = {}) {
         await worker.transcribe(requests[index], index);
       }
       checkCancelled();
-      const aligned = new Map((await worker.align()).map((item) => [item.fileIndex, item.srt]));
+      const aligned = new Map((await worker.align()).map((item) => [item.fileIndex, item]));
       for (let index = 0; index < requests.length; index += 1) {
         checkCancelled();
-        if (extname(requests[index].inputPath).toLowerCase() !== '.srt' && !aligned.has(index)) throw new Error('Missing aligned result');
         const request = { ...requests[index], signal: batch.signal, onProgress: progressFor(index), onLog };
-        const result = await generate(request, { ...dependencies, preparedRequest: singleRequest ? request : undefined, alignedSrt: aligned.get(index) });
+        const alignedSrt = extname(request.inputPath).toLowerCase() === '.srt'
+          ? undefined
+          : await readAlignedSrt(aligned.get(index), batch.signal);
+        checkCancelled();
+        const result = await generate(request, { ...dependencies, preparedRequest: singleRequest ? request : undefined, alignedSrt });
         results.push(await finalizeResult(result));
       }
       return singleRequest ? results[0] : results;
@@ -137,10 +140,12 @@ export async function generateCaptionBatchJob(batch, dependencies = {}) {
           onProgress: progressFor(fileIndex),
           onLog
         };
+        const alignedSrt = await readAlignedSrt(transcriptions[offset], batch.signal);
+        checkCancelled();
         const result = await generate(request, {
           ...dependencies,
           preparedRequest: singleRequest ? request : undefined,
-          alignedSrt: transcriptions[offset].srt
+          alignedSrt
         });
         results.push(await finalizeResult(result));
       }

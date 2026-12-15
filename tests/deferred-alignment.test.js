@@ -109,6 +109,56 @@ test('queue transport reuses a process, handles split replies and duplicate stem
   assert.equal(existsSync(directory), false);
 });
 
+test('a CLI media job reads a path-only worker result before closing the worker', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'caps-cli-alignment-'));
+  try {
+    const inputPath = join(directory, 'clip.wav');
+    const outputPath = join(directory, 'captions.srt');
+    const srtPath = join(directory, 'aligned clip 日本語.srt');
+    const alignedSrt = '1\n00:00:00,000 --> 00:00:00,400\nHello\n\n2\n00:00:00,500 --> 00:00:00,900\nworld.\n';
+    await writeFile(srtPath, alignedSrt, 'utf8');
+    const result = await generateCaptionBatchJob({ inputPath, outputPath, model: 'small', device: 'cpu' }, {
+      createQueueTranscriber: async () => ({
+        transcribe: async () => {},
+        align: async () => [{ fileIndex: 0, srtPath }],
+        close: async () => rm(srtPath)
+      })
+    });
+
+    assert.equal(result.alignedWordCount, 2);
+    assert.match(await readFile(outputPath, 'utf8'), /Hello world\./);
+    assert.equal(existsSync(srtPath), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('the desktop queue prefers the worker SRT path when a reply also includes inline SRT', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'caps-desktop-alignment-'));
+  try {
+    const inputPath = join(directory, 'clip.wav');
+    const outputPath = join(directory, 'captions.srt');
+    const srtPath = join(directory, 'aligned.srt');
+    const alignedSrt = '1\n00:00:00,000 --> 00:00:00,400\nHello\n';
+    await writeFile(srtPath, alignedSrt, 'utf8');
+    const jobs = new JobController(async request => {
+      assert.equal(request.alignedSrt, alignedSrt);
+      return { outputPath: request.outputPath };
+    }, {
+      createTranscriber: async () => ({
+        transcribe: async () => {},
+        align: async () => [{ fileIndex: 0, srtPath, srt: 'stale inline SRT' }],
+        close: async () => {}
+      })
+    });
+
+    const [result] = await jobs.startQueue([{ inputPath, outputPath }]);
+    assert.equal(result.outputPath, outputPath);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('production batch defers alignment across more than ten files, mixed models, duplicate names and SRT imports', async () => {
   const requests = Array.from({ length: 12 }, (_, index) => ({ inputPath: `folder${index}/same.wav`, model: index % 2 ? 'large-v3-turbo' : 'small' }));
   requests.splice(5, 0, { inputPath: 'import.srt' });

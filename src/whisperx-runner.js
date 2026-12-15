@@ -347,6 +347,12 @@ export function runWhisperxProcess(executable, args, options = {}) {
     let stderr = '';
     let settled = false;
     let aborting = false;
+    let resolveChildClosed;
+    const childClosed = new Promise((done) => { resolveChildClosed = done; });
+    const markChildClosed = () => { resolveChildClosed?.(); resolveChildClosed = undefined; };
+    if (child.exitCode !== null && child.exitCode !== undefined || child.signalCode !== null && child.signalCode !== undefined) {
+      markChildClosed();
+    }
     const bundledProgress = basename(executable).toLowerCase() === 'python.exe';
     const parseFileProgress = createTranscriptionProgressParser(onProgress);
     const finish = (action, value) => {
@@ -366,10 +372,21 @@ export function runWhisperxProcess(executable, args, options = {}) {
       }
       return text;
     };
+    const waitForChildExit = () => new Promise((done) => {
+      const exitTimeoutMs = options.exitTimeoutMs ?? 5000;
+      const timer = setTimeout(() => {
+        try { child.kill?.('SIGKILL'); } catch { /* Process may have already exited. */ }
+        done();
+      }, exitTimeoutMs);
+      timer.unref?.();
+      childClosed.then(() => { clearTimeout(timer); done(); });
+    });
     const abort = () => {
       if (settled || aborting) return;
       aborting = true;
       Promise.resolve(terminate(child))
+        .catch(() => { try { child.kill?.('SIGKILL'); } catch { /* Ignore fallback kill errors. */ } })
+        .then(() => waitForChildExit())
         .then(() => finish(reject, cancelledError(signal?.reason)))
         .catch((error) => finish(reject, cancelledError(error)));
     };
@@ -378,9 +395,11 @@ export function runWhisperxProcess(executable, args, options = {}) {
       stderr = `${stderr}${handleOutput(data, 'stderr')}`.slice(-65536);
     });
     child.on('error', (error) => {
+      markChildClosed();
       if (!aborting) finish(reject, new CaptionJobError(ERROR_CODES.TRANSCRIPTION_FAILED, `Could not start ${engineLabel}: ${error.message}`, { cause: error }));
     });
     child.on('close', (code) => {
+      markChildClosed();
       if (aborting) return;
       if (code === 0) finish(resolve);
       else {

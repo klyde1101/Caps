@@ -198,7 +198,10 @@ test('cancelling a running WhisperX process terminates its process tree', async 
   const running = runWhisperxProcess('whisperx.exe', [], {
     signal: controller.signal,
     spawnProcess: () => child,
-    terminate: async (target) => { terminatedPid = target.pid; }
+    terminate: async (target) => {
+      terminatedPid = target.pid;
+      queueMicrotask(() => child.emit('close', null));
+    }
   });
 
   controller.abort();

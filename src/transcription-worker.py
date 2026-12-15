@@ -38,8 +38,64 @@ def write_words(result, destination):
     destination.write_text('\n'.join(rows), encoding='utf-8')
 
 
+def _assign_kill_on_close_job():
+    if os.name != 'nt':
+        return None
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ('PerProcessUserTimeLimit', ctypes.c_int64),
+                ('PerJobUserTimeLimit', ctypes.c_int64),
+                ('LimitFlags', wintypes.DWORD),
+                ('MinimumWorkingSetSize', ctypes.c_size_t),
+                ('MaximumWorkingSetSize', ctypes.c_size_t),
+                ('ActiveProcessLimit', wintypes.DWORD),
+                ('Affinity', ctypes.c_size_t),
+                ('PriorityClass', wintypes.DWORD),
+                ('SchedulingClass', wintypes.DWORD),
+            ]
+
+        class IO_COUNTERS(ctypes.Structure):
+            _fields_ = [(name, ctypes.c_uint64) for name in (
+                'ReadOperationCount', 'WriteOperationCount', 'OtherOperationCount',
+                'ReadTransferCount', 'WriteTransferCount', 'OtherTransferCount'
+            )]
+
+        class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ('BasicLimitInformation', JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                ('IoInfo', IO_COUNTERS),
+                ('ProcessMemoryLimit', ctypes.c_size_t),
+                ('JobMemoryLimit', ctypes.c_size_t),
+                ('PeakProcessMemoryUsed', ctypes.c_size_t),
+                ('PeakJobMemoryUsed', ctypes.c_size_t),
+            ]
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.CreateJobObjectW.restype = wintypes.HANDLE
+        kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+        job = kernel32.CreateJobObjectW(None, None)
+        if not job:
+            return None
+        info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+        info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        if not kernel32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            kernel32.CloseHandle(job)
+            return None
+        if not kernel32.AssignProcessToJobObject(job, kernel32.GetCurrentProcess()):
+            kernel32.CloseHandle(job)
+            return None
+        return job
+    except Exception:
+        return None
+
+
 class QueueWorker:
     def __init__(self, args):
+        self.job_handle = _assign_kill_on_close_job()
         import torch
         self.torch = torch
         torch.backends.cuda.matmul.allow_tf32 = False
@@ -55,17 +111,25 @@ class QueueWorker:
         self.handles = []
         if os.name == 'nt':
             self.handles.append(os.add_dll_directory(os.environ['CAPS_FFMPEG_DIRECTORY']))
-        self.cuda = args.device != 'cpu' and torch.cuda.is_available()
-        if args.device == 'cuda' and not self.cuda:
-            raise RuntimeError('CUDA_UNAVAILABLE: PyTorch cannot use CUDA.')
-        if self.cuda:
-            if args.device_index >= torch.cuda.device_count():
-                raise RuntimeError('CUDA_UNAVAILABLE: The selected GPU does not exist.')
-            torch.cuda.set_device(args.device_index)
-        self.device = f'cuda:{args.device_index}' if self.cuda else 'cpu'
+        self.cuda = False
+        self._device_initialized = (args.device == 'cpu')
+        self.device = 'cpu' if args.device == 'cpu' else 'pending'
         self.model = self.selection = None
         self.imported = False
         self.transcripts = []
+
+    def ensure_device(self):
+        if self._device_initialized:
+            return
+        self._device_initialized = True
+        self.cuda = self.args.device != 'cpu' and self.torch.cuda.is_available()
+        if self.args.device == 'cuda' and not self.cuda:
+            raise RuntimeError('CUDA_UNAVAILABLE: PyTorch cannot use CUDA.')
+        if self.cuda:
+            if self.args.device_index >= self.torch.cuda.device_count():
+                raise RuntimeError('CUDA_UNAVAILABLE: The selected GPU does not exist.')
+            self.torch.cuda.set_device(self.args.device_index)
+        self.device = f'cuda:{self.args.device_index}' if self.cuda else 'cpu'
 
 
     def release(self):
@@ -90,6 +154,7 @@ class QueueWorker:
         reply(command, warmed=True, device=self.device)
 
     def load(self, selection, file_index=None):
+        self.ensure_device()
         if self.selection == selection:
             return
         self.release()
@@ -123,7 +188,7 @@ class QueueWorker:
         try:
             self.load(command['model'], file_index=index)
         except RuntimeError as error:
-            if not (self.cuda and self.args.device == 'auto' and re.search(
+            if not (self.cuda and self.args.device == 'auto' and command.get('cpuFallbackAllowed', True) and re.search(
                 r'CUDA_UNAVAILABLE|not compiled with cuda|cuda (?:is|was) not available|no cuda|no nvidia driver|cuda driver version|(?:cudnn|cublas).*(?:not found|could not|cannot)', str(error), re.I)):
                 raise
             self.release()
@@ -143,30 +208,47 @@ class QueueWorker:
 
     def align(self, command):
         # No recognition model remains resident when the alignment model loads.
+        self.ensure_device()
         self.release()
         import whisperx
         from whisperx.audio import load_audio
         emit = progress
         aligned = []
         if self.transcripts:
-            started = time.perf_counter()
-            model, metadata = whisperx.load_align_model(language_code='en', device=self.device,
-                model_dir=self.args.alignment_dir, model_cache_only=True)
-            if os.environ.get('CAPS_DEBUG_TIMING') == '1':
-                print('[CapsTiming] ' + json.dumps({'stage': 'alignment-model-load',
-                    'seconds': time.perf_counter() - started, 'device': self.device}), file=sys.stderr, flush=True)
-            for item in self.transcripts:
+            def run_align_pass():
+                pass_aligned = []
                 started = time.perf_counter()
-                index = item['fileIndex']
-                emit(index, 'aligning', 70)
-                result = whisperx.align(item['segments'], model, metadata, load_audio(item['path']), self.device,
-                    interpolate_method='linear', progress_callback=lambda fraction, index=index: emit(index, 'aligning', 70 + .25 * fraction))
-                # The stable file index prevents collisions between identical input stems.
-                destination = Path(self.args.output_dir) / f'{index}.srt'
-                write_words(result, destination)
-                aligned.append({'fileIndex': index, 'srt': destination.read_text(encoding='utf-8'), **({'seconds': time.perf_counter() - started} if command.get('metrics') else {})})
-                emit(index, 'finishing', 95)
-            del model
+                model, metadata = whisperx.load_align_model(language_code='en', device=self.device,
+                    model_dir=self.args.alignment_dir, model_cache_only=True)
+                if os.environ.get('CAPS_DEBUG_TIMING') == '1':
+                    print('[CapsTiming] ' + json.dumps({'stage': 'alignment-model-load',
+                        'seconds': time.perf_counter() - started, 'device': self.device}), file=sys.stderr, flush=True)
+                try:
+                    for item in self.transcripts:
+                        started = time.perf_counter()
+                        index = item['fileIndex']
+                        emit(index, 'aligning', 70)
+                        result = whisperx.align(item['segments'], model, metadata, load_audio(item['path']), self.device,
+                            interpolate_method='linear', progress_callback=lambda fraction, index=index: emit(index, 'aligning', 70 + .25 * fraction))
+                        # The stable file index prevents collisions between identical input stems.
+                        destination = Path(self.args.output_dir) / f'{index}.srt'
+                        write_words(result, destination)
+                        pass_aligned.append({'fileIndex': index, 'srtPath': str(destination), **({'seconds': time.perf_counter() - started} if command.get('metrics') else {})})
+                        emit(index, 'finishing', 95)
+                finally:
+                    del model
+                return pass_aligned
+
+            try:
+                aligned = run_align_pass()
+            except RuntimeError as error:
+                if not (self.cuda and self.args.device == 'auto' and command.get('cpuFallbackAllowed', True) and re.search(
+                    r'CUDA_UNAVAILABLE|out of memory|out_of_memory|cublas|cudnn|cuda.*(?:error|failed|unavailable|driver)', str(error), re.I)):
+                    raise
+                self.release()
+                self.cuda, self.device = False, 'cpu'
+                print('[Caps] CUDA alignment failed; retrying alignment on CPU with existing transcripts.', flush=True)
+                aligned = run_align_pass()
         reply(command, aligned=aligned)
 
 

@@ -1,7 +1,7 @@
 // Retain imports, not model weights, between nearby queues. Never reuse a failed
 // or cancelled engine, and never let a previous queue's callbacks receive events.
 export function createWarmTranscriberPool({ factory = async options =>
-  (await import('./queue-transcriber.js')).createQueueTranscriber(options), idleMs = 600000,
+  (await import('./queue-transcriber.js')).createQueueTranscriber(options), idleMs = 600000, warmTimeoutMs = 60000,
   schedule = setTimeout, unschedule = clearTimeout } = {}) {
   let cached;
   let shuttingDown = false;
@@ -63,7 +63,23 @@ export function createWarmTranscriberPool({ factory = async options =>
             await dispose(entry);
             return false;
           }
-          await entry.engine.warm?.(options);
+          let warmTimer;
+          try {
+            if (entry.engine.warm) {
+              await new Promise((resolveWarm, rejectWarm) => {
+                warmTimer = setTimeout(() => {
+                  if (!entry.leased) {
+                    entry.controller.abort(new Error('Background engine warm-up timed out.'));
+                    rejectWarm(new Error('Background engine warm-up timed out.'));
+                  }
+                }, warmTimeoutMs);
+                warmTimer.unref?.();
+                Promise.resolve(entry.engine.warm(options)).then(resolveWarm, rejectWarm);
+              });
+            }
+          } finally {
+            clearTimeout(warmTimer);
+          }
           if (entry.controller.signal.aborted || cached !== entry) {
             await dispose(entry);
             return false;

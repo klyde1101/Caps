@@ -8,8 +8,8 @@ import { modelInstalled } from '../src/desktop/renderer/generation-availability.
 import { computePlayerStageSize } from '../src/desktop/renderer/review-screen.js';
 
 const root = new URL('../src/desktop/renderer/', import.meta.url);
-const [source, html, css, tokens, baseCss, processingCss, reviewCss] = await Promise.all(
-  ['app.js', 'index.html', 'ready.css', 'tokens.css', 'base.css', 'processing.css', 'review.css'].map((file) => readFile(new URL(file, root), 'utf8'))
+const [source, html, css, tokens, baseCss, processingCss, reviewCss, karaokeCss, studioJs] = await Promise.all(
+  ['app.js', 'index.html', 'ready.css', 'tokens.css', 'base.css', 'processing.css', 'review.css', 'karaoke.css', 'karaoke-studio.js'].map((file) => readFile(new URL(file, root), 'utf8'))
 );
 function functionSource(name) {
   const start = source.search(new RegExp(`(?:async )?function ${name}\\(`));
@@ -153,4 +153,39 @@ test('review player stage maintains exact aspect ratios on the left while leavin
       assert.ok(stageHeight + 110 + 2 <= workspaceHeight, `player overflows height for ${orientation} @ ${workspaceWidth}x${workspaceHeight}`);
     }
   }
+});
+
+test('Custom Caption inspector exposes Premiere-style editable number inputs for all numeric controls', () => {
+  const numericIds = [
+    'karaoke-position-x',
+    'karaoke-position-y',
+    'karaoke-pop-scale-value',
+    'karaoke-font-size-value',
+    'karaoke-letter-spacing-value',
+    'karaoke-box-opacity-value',
+    'karaoke-box-pad-x-value',
+    'karaoke-box-pad-y-value',
+    'karaoke-box-radius-value',
+    'karaoke-box-offset-x-value',
+    'karaoke-box-offset-y-value',
+    'karaoke-outline-width-value',
+    'karaoke-text-bg-opacity-value',
+    'karaoke-text-bg-padding-value',
+    'karaoke-text-bg-radius-value',
+    'karaoke-shadow-opacity-value',
+    'karaoke-shadow-depth-value'
+  ];
+  for (const id of numericIds) {
+    assert.match(html, new RegExp(`<input\\s+id="${id}"\\s+class="pr-num"\\s+type="number"`), `Expected editable number input for #${id}`);
+  }
+  assert.match(html, /class="pr-inspector-columns"/);
+  assert.match(html, /class="pr-row-grid"/);
+  assert.match(html, /id="karaoke-font-trigger"/);
+  assert.match(html, /Letter spacing<\/label>/);
+  assert.doesNotMatch(html, />VA<\/span>/);
+  assert.match(karaokeCss, /\.karaoke-template-grid\s*\{[^}]*repeat\(auto-fill,\s*minmax\(168px,\s*1fr\)\)/s);
+  assert.match(karaokeCss, /repeat\(7,\s*minmax\(0,\s*1fr\)\)/);
+  assert.match(karaokeCss, /\.pr-row-grid\s*\{[^}]*grid-template-columns:\s*120px\s+minmax\(0,\s*280px\)\s+auto/s);
+  assert.match(karaokeCss, /input\[type="number"\]\.pr-num\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
+  assert.match(reviewCss, /#player-duration\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
 });

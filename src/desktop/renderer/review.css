@@ -67,6 +67,18 @@ body.review-screen main {
   gap: var(--s-2);
 }
 
+.completion-heading .actions .review-secondary {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--ink-muted);
+}
+
+.completion-heading .actions .review-secondary:hover:not(:disabled) {
+  background: var(--hover-overlay);
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
 #save-captions {
   min-width: 132px;
 }
@@ -324,6 +336,10 @@ body.karaoke-active .playback-panel.subtitle-only {
   text-align: center;
 }
 
+#player-duration {
+  font-variant-numeric: tabular-nums;
+}
+
 #player-duration::before {
   content: "/ ";
   color: var(--ink-subtle);
@@ -570,6 +586,8 @@ body.karaoke-active .playback-panel.subtitle-only {
   border: 1px solid var(--line);
   background: var(--bg-surface);
   overflow: hidden;
+  container-type: inline-size;
+  container-name: review-panel;
 }
 
 .preview-head {

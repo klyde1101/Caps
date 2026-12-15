@@ -788,7 +788,19 @@ function renderProgress() {
   const state = progressTracker.snapshot();
   const items = state.items;
   $('#processor-progress').textContent = `Transcription: ${items.filter(item => item.percent >= 70).length}/${items.length} · Alignment: ${items.filter(item => item.percent >= 95).length}/${items.length}`;
-  const current = items.find((item, i) => queueSnapshot?.items.find(q => q.index === i)?.state === 'active')
+  const queuedByIndex = new Map();
+  const pendingPositionByIndex = new Map();
+  let pendingCount = 0;
+  if (queueSnapshot?.items) {
+    for (const entry of queueSnapshot.items) {
+      queuedByIndex.set(entry.index, entry);
+      if (entry.state === 'queued') {
+        pendingPositionByIndex.set(entry.index, pendingCount);
+        pendingCount += 1;
+      }
+    }
+  }
+  const current = items.find((item, i) => queuedByIndex.get(i)?.state === 'active')
     ?? items.find(item => item.stage !== 'queued' && item.percent < 100) ?? items[0];
   const step = processingStep(current?.stage);
   const steps = ['prepare', 'transcribe', 'align', 'export'];
@@ -805,7 +817,7 @@ function renderProgress() {
   $('#progress-percent').textContent = `${Math.floor(state.percent)}%`;
   $('#estimated-time').hidden = !known || !Number.isFinite(state.remaining);
   $('#cancel-job').textContent = items.length > 1 ? 'Cancel all' : 'Cancel';
-  $('#queue-reorder-hint').hidden = (queueSnapshot?.items.filter(item => item.state === 'queued').length ?? 0) < 2;
+  $('#queue-reorder-hint').hidden = pendingCount < 2;
   $('#progress-count').textContent = activeBatchFiles.length > 1
     ? `${state.completed} of ${activeBatchFiles.length} files saved` : 'Transcribe · Align · Export';
   const completionTime = state.remaining > 0
@@ -820,7 +832,7 @@ function renderProgress() {
     parts.status.textContent = progressStages[item.stage] ?? 'Processing';
     parts.eta.textContent = item.stage === 'queued' ? 'Waiting to start' : formatRemaining(item.remaining);
     parts.row.dataset.state = item.percent === 100 ? 'complete' : item.stage === 'queued' ? 'queued' : 'active';
-    const queued = queueSnapshot?.items.find((entry) => entry.index === index);
+    const queued = queuedByIndex.get(index);
     const waiting = queued?.state === 'queued' && queueSnapshot.accepting;
     parts.row.draggable = Boolean(waiting && !queueMoving);
     parts.controls.hidden = !waiting; parts.handle.hidden = !waiting;
@@ -833,10 +845,9 @@ function renderProgress() {
     if (phase === 'complete') parts.status.textContent = 'Saved';
     if (phase === 'active') parts.row.setAttribute('aria-current', 'step');
     else parts.row.removeAttribute('aria-current');
-    const pending = queueSnapshot?.items.filter((entry) => entry.state === 'queued') ?? [];
-    const position = pending.findIndex((entry) => entry.index === index);
+    const position = pendingPositionByIndex.get(index) ?? -1;
     parts.up.disabled = queueMoving || position <= 0;
-    parts.down.disabled = queueMoving || position < 0 || position === pending.length - 1;
+    parts.down.disabled = queueMoving || position < 0 || position === pendingCount - 1;
     if (phase === 'active') {
       const activeStage = item.stage === 'queued' ? 'prepare' : processingStep(item.stage);
       parts.status.textContent = { prepare: 'Preparing', transcribe: 'Transcribing', align: 'Aligning', export: 'Exporting' }[activeStage];
@@ -858,6 +869,10 @@ function queueNotice(message) {
 
 function applyQueueSnapshot(snapshot) {
   if (!batchRunning || (queueSnapshot && (snapshot.id !== queueSnapshot.id || snapshot.revision <= queueSnapshot.revision))) return;
+  const previousOrder = queueSnapshot?.items?.map((item) => item.id).join('\0') ?? '';
+  const nextOrder = snapshot.items.map((item) => item.id).join('\0');
+  const membershipChanged = snapshot.items.length !== progressRows.length;
+  const orderChanged = membershipChanged || previousOrder !== nextOrder;
   queueSnapshot = snapshot;
   const knownFiles = new Map(selectedFiles.map((file) => [file.path.toLowerCase(), file]));
   selectedFiles = snapshot.items.map((item) => ({ ...knownFiles.get(item.path.toLowerCase()), ...item }));
@@ -869,17 +884,20 @@ function applyQueueSnapshot(snapshot) {
   }
   if (progressTracker) {
     progressTracker.syncFiles(activeBatchFiles);
-    // New rows need event handlers; retain all existing progress samples.
-    const focused = document.activeElement;
-    const focusedLabel = focused?.getAttribute('aria-label');
-    const scrollTop = $('#file-progress-list').scrollTop;
-    initializeProgress(activeBatchFiles, false);
-    const fragment = document.createDocumentFragment();
-    for (const item of snapshot.items) fragment.append(progressRows[item.index].row);
-    $('#file-progress-list').replaceChildren(fragment);
-    $('#file-progress-list').scrollTop = scrollTop;
-    renderProgress();
-    if (focusedLabel) [...$('#file-progress-list').querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === focusedLabel && !button.disabled)?.focus({ preventScroll: true });
+    if (orderChanged) {
+      const focused = document.activeElement;
+      const focusedLabel = focused?.getAttribute('aria-label');
+      const scrollTop = $('#file-progress-list').scrollTop;
+      if (membershipChanged) initializeProgress(activeBatchFiles, false);
+      const fragment = document.createDocumentFragment();
+      for (const item of snapshot.items) fragment.append(progressRows[item.index].row);
+      $('#file-progress-list').replaceChildren(fragment);
+      $('#file-progress-list').scrollTop = scrollTop;
+      renderProgress();
+      if (focusedLabel) [...$('#file-progress-list').querySelectorAll('button')].find((button) => button.getAttribute('aria-label') === focusedLabel && !button.disabled)?.focus({ preventScroll: true });
+    } else {
+      renderProgress();
+    }
   }
 }
 

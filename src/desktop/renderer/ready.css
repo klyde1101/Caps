@@ -285,13 +285,6 @@
   white-space: nowrap;
 }
 
-.file-remove {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  flex: none;
-}
-
 /* ─── Right Column: Single-Depth Inspector Rail ─────────────────────────── */
 
 .mode-stage {

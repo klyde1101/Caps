@@ -50,6 +50,68 @@ test('CUDA-to-CPU fallback reuses one default-computeType CPU worker across expl
  }finally{await queue.close();}
 });
 
+test('previewStore lazy-loads SRT timelines and evicts inactive timelines under memory budget', async () => {
+  let diskReads = 0;
+  const files = {
+    'C:\\clips\\a.srt': '1\n00:00:00,000 --> 00:00:01,000\nalpha beta\n',
+    'C:\\clips\\b.srt': '1\n00:00:00,000 --> 00:00:01,000\ngamma delta\n'
+  };
+  const store = createPreviewStore({
+    maxMemoryBytes: 1,
+    readFile: async (filePath) => {
+      diskReads += 1;
+      return files[filePath];
+    }
+  });
+  const first = store.register({ outputPath: 'C:\\clips\\a.srt' }, 'C:\\clips\\a.srt');
+  assert.equal(diskReads, 0);
+  const firstTimeline = await store.karaokeTimeline(first.previewToken);
+  assert.equal(diskReads, 1);
+  assert.equal(firstTimeline.cues[0].text, 'alpha beta');
+  // Active entry remains cached even when budget is 1 byte.
+  const firstAgain = store.karaokeTimeline(first.previewToken);
+  assert.equal(firstAgain.cues[0].text, 'alpha beta');
+  assert.equal(diskReads, 1);
+
+  // Loading a second entry evicts the inactive first entry, which reconstructs on demand.
+  const second = store.register({ outputPath: 'C:\\clips\\b.srt' }, 'C:\\clips\\b.srt');
+  const secondTimeline = await store.karaokeTimeline(second.previewToken);
+  assert.equal(secondTimeline.cues[0].text, 'gamma delta');
+  assert.equal(diskReads, 2);
+
+  const reloadedFirst = await store.karaokeTimeline(first.previewToken);
+  assert.equal(reloadedFirst.cues[0].text, 'alpha beta');
+  assert.equal(diskReads, 3);
+});
+
+test('previewStore preserves aligned word timings after eviction and an edit to an evicted result', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-preview-alignment-'));
+  const firstOutput = join(root, 'first.srt');
+  const original = '1\n00:00:00,000 --> 00:00:01,000\nOne two\n';
+  const store = createPreviewStore({
+    maxMemoryBytes: 1,
+    lockedSave: async (path, _previous, next) => writeFile(path, next, 'utf8')
+  });
+  t.after(async () => {
+    try { await store.close(); } finally { await rm(root, { recursive: true, force: true }); }
+  });
+  await writeFile(firstOutput, original, 'utf8');
+  const words = [{ text: 'One', start: 20, end: 200 }, { text: 'two', start: 450, end: 970 }];
+  const cues = [{ start: 0, end: 1000, text: 'One two', words }];
+  const first = store.register({ outputPath: firstOutput, cues }, join(root, 'first.mp4'));
+  const second = store.register({ outputPath: join(root, 'second.srt'), cues }, join(root, 'second.mp4'));
+
+  const reopened = store.karaokeTimeline(first.previewToken);
+  assert.deepEqual((await reopened).cues[0].words, words);
+  assert.ok(reopened instanceof Promise, 'the inactive timeline was evicted');
+
+  await store.karaokeTimeline(second.previewToken);
+  await store.save({ previewToken: first.previewToken, original, changes: [{ index: 1, text: 'Won two' }] });
+  const updated = await store.karaokeTimeline(first.previewToken);
+  assert.equal(updated.cues[0].text, 'Won two');
+  assert.deepEqual(updated.cues[0].words, [{ ...words[0], text: 'Won' }, words[1]]);
+});
+
 test('runWhisperxProcess cancellation awaits confirmed child close before rejecting CANCELLED', async () => {
   const controller = new AbortController();
   const child = new EventEmitter();

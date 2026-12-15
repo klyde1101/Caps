@@ -71,6 +71,42 @@ test('external SRT edits are protected from stale editor saves', async () => {
   });
 });
 
+for (const evicted of [false, true]) {
+  test(`reloading page zero reads external SRT corrections and clears the ${evicted ? 'evicted' : 'resident'} karaoke timeline`, async (t) => {
+    const root = await mkdtemp(join(tmpdir(), 'caps-editor-reload-'));
+    const outputPath = join(root, 'captions.srt');
+    let reads = 0;
+    const store = createPreviewStore({
+      maxMemoryBytes: evicted ? 1 : undefined,
+      readFile: async (path, encoding) => { reads++; return readFile(path, encoding); }
+    });
+    t.after(async () => {
+      try { await store.close(); } finally { await rm(root, { recursive: true, force: true }); }
+    });
+    const words = [{ text: 'Old', start: 20, end: 200 }, { text: 'words', start: 450, end: 970 }];
+    const cues = [{ start: 0, end: 1000, text: 'Old words', words }, { start: 1200, end: 2200, text: 'Next caption.' }];
+    const original = exportSrt(cues);
+    await writeFile(outputPath, original);
+    const { previewToken } = store.register({ outputPath, cues }, join(root, 'clip.mp4'));
+    assert.equal((await store.page({ previewToken, offset: 0, limit: 1 })).cues[0].text, 'Old words');
+    assert.equal((await store.page({ previewToken, offset: 1, limit: 1 })).cues[0].text, 'Next caption.');
+    await store.page({ previewToken, offset: 0 });
+    assert.equal(reads, 1, 'unchanged pagination should reuse the parsed SRT');
+    await store.page({ previewToken, offset: 0, reload: true });
+    assert.deepEqual((await store.karaokeTimeline(previewToken)).cues[0].words, words);
+
+    if (evicted) store.register({ outputPath: join(root, 'other.srt'), cues });
+    await writeFile(outputPath, original.replace('Old words', 'External correction'));
+    const refreshed = await store.page({ previewToken, offset: 0, reload: evicted });
+    assert.equal(refreshed.cues[0].text, 'External correction');
+    const timeline = await store.karaokeTimeline(previewToken);
+    assert.equal(timeline.cues[0].text, 'External correction');
+    assert.deepEqual(timeline.cues[0].words.map(word => word.text), ['External', 'correction']);
+    const filtered = await store.page({ previewToken, query: 'external' });
+    assert.equal(filtered.matches, 1);
+  });
+}
+
 test('Windows caption saves do not create a temporary file beside the SRT', async (t) => {
   if (process.platform !== 'win32') return t.skip('Windows-only locked save path');
   await fixture(async ({ root, outputPath, original }) => {

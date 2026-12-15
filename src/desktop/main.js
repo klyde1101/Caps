@@ -369,8 +369,7 @@ function registerIpcHandlers(settings) {
         alignedWordCount,
         validation: { valid: !timingError },
         processingDurationMs: 0,
-        totalElapsedMs: 0,
-        cues
+        totalElapsedMs: 0
       }, filePath));
     }
     return { results };
@@ -395,7 +394,7 @@ function registerIpcHandlers(settings) {
   ipcMain.handle(IPC_CHANNELS.EXPORT_KARAOKE_MP4, safeHandler(async (event, rawRequest) => {
     if (activeKaraokeExport) throw Object.assign(new Error('A karaoke video export is already running.'), { code: 'JOB_ACTIVE' });
     const request = validateKaraokeExportRequest(rawRequest);
-    const timeline = previews.karaokeTimeline(request.previewToken);
+    const timeline = await previews.karaokeTimeline(request.previewToken);
     const cues = Array.isArray(request.cues) && request.cues.length ? request.cues : timeline.cues;
     const orientation = request.orientation ?? timeline.orientation;
     const storedSettings = await settings.read().catch(() => ({}));
@@ -571,5 +570,7 @@ app.on('will-quit', (event) => {
     appUpdates.shutdown(),
     ...(pendingExport ? [pendingExport] : [])
   ])
+    .then(() => previews.close())
+    .catch(error => startupLog('preview-store-shutdown-failed', error))
     .finally(() => { downloadShutdownComplete = true; app.quit(); });
 });

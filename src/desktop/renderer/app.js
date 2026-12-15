@@ -36,7 +36,8 @@ const confirmModelDelete = createModelDeleteDialog($('#model-delete-dialog'));
 const captionEditor = createCaptionEditor(
   () => renderPreview(lastResult, $('#preview-search').value, 0),
   index => cueList.ensureCue(index),
-  () => karaokeStudio?.syncCues()
+  () => karaokeStudio?.syncCues(),
+  () => void karaokeStudio?.refreshTimeline?.()
 );
 const playerControls = mountPlayerControls($('#caption-player'));
 karaokeStudio = mountKaraokeStudio({

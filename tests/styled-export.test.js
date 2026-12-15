@@ -18,7 +18,7 @@ test('TTML preserves font face, size, orientation, millisecond timing and escape
   assert.match(xml, /A &amp; &lt;B&gt;<br\/>&quot;C&quot;/);
 });
 
-test('font selection and caption corrections only write SRT files', async () => {
+test('font selection and caption corrections only write SRT files', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'caps-styled-'));
   try {
     const inputPath = join(root, 'words.srt');
@@ -27,6 +27,7 @@ test('font selection and caption corrections only write SRT files', async () => 
     assert.equal(result.styledOutputPath, undefined);
     const original = await readFile(result.outputPath, 'utf8');
     const store = createPreviewStore();
+    t.after(() => store.close());
     const { previewToken } = store.register(result, inputPath);
     const saved = await store.save({ previewToken, original, changes: [{ index: 1, text: 'Edited & saved' }] });
     assert.equal(saved.warning, undefined);
@@ -36,7 +37,7 @@ test('font selection and caption corrections only write SRT files', async () => 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('a pre-existing TTML does not block SRT publication and remains untouched when saving', async () => {
+test('a pre-existing TTML does not block SRT publication and remains untouched when saving', async (t) => {
   const root = await mkdtemp(join(tmpdir(), 'caps-style-conflict-'));
   try {
     const inputPath = join(root, 'words.srt'), outputPath = join(root, 'output.srt');
@@ -46,6 +47,7 @@ test('a pre-existing TTML does not block SRT publication and remains untouched w
     assert.equal(await prepareOutput({ inputPath, outputPath }), outputPath);
     const result = await generateCaptionJob({ inputPath, outputPath, overwrite: false, grouping: { fontFamily: 'roboto-semibold' } });
     const store = createPreviewStore();
+    t.after(() => store.close());
     const { previewToken } = store.register({ ...result, styledOutputPath }, inputPath);
     const original = await readFile(outputPath, 'utf8');
     await store.save({ previewToken, original, changes: [{ index: 1, end: 1000 }] });

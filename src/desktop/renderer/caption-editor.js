@@ -31,11 +31,12 @@ function renderSeek(button, cue) {
   button.setAttribute('aria-label', `Seek to ${field} of caption ${cue.index} at ${timestamp(ms)}`);
 }
 
-export function createCaptionEditor(refresh, followPage = () => {}, onCuesChanged = () => {}) {
+export function createCaptionEditor(refresh, followPage = () => {}, onCuesChanged = () => {}, onCaptionsUpdated = () => {}) {
   const $ = (selector) => document.querySelector(selector);
   const video = $('#caption-video');
   const overlay = $('#video-caption');
   const save = $('#save-captions');
+  const reloadButton = $('#reload-captions');
   const status = $('#editor-status');
   const sessions = new Map();
   let active;
@@ -47,13 +48,17 @@ export function createCaptionEditor(refresh, followPage = () => {}, onCuesChange
   let savedTimer;
   const follower = createPlaybackFollower($('.preview .table-wrap'));
   let requestedPage;
-  for (const id of ['#preview-prev', '#preview-next']) $(id)?.addEventListener('click', follower.pause);
-  $('#reload-captions').addEventListener('click', async () => {
-    if (!currentResult || saving) return;
-    if (active.changes.size && await reviewDecision({ title: 'Discard your changes?', message: 'This restores the captions from the saved file.', choices: [['discard', 'Discard'], ['cancel', 'Keep editing']] }) !== 'discard') return;
-    sessions.delete(currentResult.previewToken);
-    await editor.open(currentResult);
-    refresh();
+  reloadButton.addEventListener('click', async () => {
+    const result = currentResult;
+    const session = active;
+    if (!result || !session || saving) return;
+    if (session.changes.size && await reviewDecision({ title: 'Discard your changes?', message: 'This restores the captions from the saved file.', choices: [['discard', 'Discard'], ['cancel', 'Keep editing']] }) !== 'discard') return;
+    if (currentResult !== result || active !== session || saving) return;
+    sessions.delete(result.previewToken);
+    if (await editor.open(result, { reload: true }) && currentResult === result) {
+      onCaptionsUpdated();
+      refresh();
+    }
   });
 
   function feedback() {
@@ -62,7 +67,9 @@ export function createCaptionEditor(refresh, followPage = () => {}, onCuesChange
     save.querySelector('[data-save-label]').textContent = saving ? 'Saving…' : 'Save changes';
     save.dataset.tooltip = active?.timingError ? 'Fix caption timing before saving'
       : save.disabled && !saving ? 'No changes to save' : 'Save changes (Ctrl+S)';
-    $('#reload-captions').hidden = !active?.changes.size;
+    reloadButton.hidden = !active;
+    reloadButton.disabled = saving;
+    reloadButton.textContent = active?.changes.size ? 'Discard' : 'Reload SRT';
     status.textContent = saving ? 'Saving corrections…' : !active?.loaded ? 'Loading captions…' : active.timingError
       || (active.changes.size ? `${active.changes.size} unsaved ${active.changes.size === 1 ? 'change' : 'changes'}` : 'All changes saved');
     onCuesChanged();
@@ -138,16 +145,26 @@ export function createCaptionEditor(refresh, followPage = () => {}, onCuesChange
     sync();
   }
 
+  function applyRowSelection(row, selected, focus) {
+    if (!row) return;
+    row.classList.toggle('cue-selected', selected);
+    row.setAttribute('aria-selected', String(selected));
+    row.tabIndex = selected ? 0 : -1;
+    const input = row.querySelector('textarea');
+    if (input) { input.readOnly = !selected; input.tabIndex = selected ? 0 : -1; }
+    for (const time of row.querySelectorAll('.cue-time')) time.hidden = !selected;
+    if (selected && focus) row.focus({ preventScroll: true });
+  }
+
   function selectRow(index, { seek = false, focus = false } = {}) {
+    const previousIndex = selectedIndex;
     selectedIndex = index;
-    for (const row of document.querySelectorAll('#preview-body tr[data-cue]')) {
-      const selected = Number(row.dataset.cue) === index;
-      row.classList.toggle('cue-selected', selected); row.setAttribute('aria-selected', String(selected));
-      row.tabIndex = selected ? 0 : -1;
-      const input = row.querySelector('textarea');
-      if (input) { input.readOnly = !selected; input.tabIndex = selected ? 0 : -1; }
-      for (const time of row.querySelectorAll('.cue-time')) time.hidden = !selected;
-      if (selected && focus) row.focus({ preventScroll: true });
+    if (previousIndex !== undefined && previousIndex !== index) {
+      applyRowSelection(document.querySelector(`#preview-body tr[data-cue="${previousIndex}"]`), false, false);
+    }
+    const nextRow = index !== undefined ? document.querySelector(`#preview-body tr[data-cue="${index}"]`) : null;
+    if (nextRow) {
+      applyRowSelection(nextRow, true, focus);
     }
     if (seek) {
       const cue = active?.playbackByIndex?.get(index) ?? active?.playback?.[index - 1];
@@ -276,6 +293,7 @@ export function createCaptionEditor(refresh, followPage = () => {}, onCuesChange
       status.textContent = `Could not save: ${saveError.message}`;
       if (!save.disabled) save.querySelector('[data-save-label]').textContent = 'Retry save';
     } else {
+      onCaptionsUpdated();
       refresh(); sync();
       if (!session.changes.size) { status.textContent = 'Saved'; clearTimeout(savedTimer); savedTimer = setTimeout(feedback, 1800); }
     }
@@ -294,7 +312,7 @@ export function createCaptionEditor(refresh, followPage = () => {}, onCuesChange
   });
 
   const editor = {
-    async open(result) {
+    async open(result, { reload = false } = {}) {
       currentResult = result;
       selectedIndex = undefined;
       const token = ++epoch;
@@ -302,6 +320,9 @@ export function createCaptionEditor(refresh, followPage = () => {}, onCuesChange
       video.pause();
       follower.resume(); requestedPage = undefined;
       overlay.textContent = '';
+      for (const [key, existing] of sessions) {
+        if (key !== result.previewToken && !existing.changes.size) sessions.delete(key);
+      }
       let session = sessions.get(result.previewToken);
       if (!session) {
         session = { token: result.previewToken, cues: [], changes: new Map(), loaded: false };
@@ -318,12 +339,12 @@ export function createCaptionEditor(refresh, followPage = () => {}, onCuesChange
       $('#media-status').textContent = '';
       $('#media-status').hidden = true;
       feedback();
-      if (session.loaded) return;
+      if (session.loaded && !reload) return true;
       try {
         const cues = [];
         let page;
         do {
-          page = await window.caps.getPreview({ previewToken: session.token, offset: cues.length, limit: 200 });
+          page = await window.caps.getPreview({ previewToken: session.token, offset: cues.length, limit: 200, reload: reload && !cues.length });
           if (token !== epoch) return;
           cues.push(...page.cues);
         } while (cues.length < page.total && page.cues.length);
@@ -332,6 +353,7 @@ export function createCaptionEditor(refresh, followPage = () => {}, onCuesChange
         session.loaded = true;
         updateTiming(session);
         feedback(); sync();
+        return true;
       } catch (error) {
         if (token === epoch) status.textContent = `Could not load editor: ${error.message}`;
       }

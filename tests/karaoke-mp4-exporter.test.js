@@ -54,6 +54,7 @@ test('previewStore retains word timings and reconciles on save + IPC validates k
     readFile: async () => storedSrt,
     lockedSave: async (_path, _expected, next) => { storedSrt = next; }
   });
+  t.after(() => store.close());
   const registered = store.register({
     outputPath: 'C:\\clips\\demo_9X16.srt',
     layout: { orientation: '9:16' },
@@ -101,7 +102,7 @@ test('previewStore retains word timings and reconciles on save + IPC validates k
   }));
 });
 
-test('previewStore removes deleted cues from karaoke timeline and stays synced on subsequent saves', async () => {
+test('previewStore removes deleted cues from karaoke timeline and stays synced on subsequent saves', async (t) => {
   let storedSrt = [
     '1\n00:00:00,000 --> 00:00:01,000\nfirst line',
     '2\n00:00:01,100 --> 00:00:02,000\nsecond line',
@@ -111,6 +112,7 @@ test('previewStore removes deleted cues from karaoke timeline and stays synced o
     readFile: async () => storedSrt,
     lockedSave: async (_path, _expected, next) => { storedSrt = next; }
   });
+  t.after(() => store.close());
   const registered = store.register({
     outputPath: 'C:\\clips\\demo_9X16.srt',
     layout: { orientation: '9:16' },

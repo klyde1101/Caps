@@ -1,10 +1,11 @@
 // Live Canvas 2D karaoke preview renderer for the Review screen.
-// Supports all 5 Kapwing-style animations, Premiere Pro text formatting
+// Supports static captions, word animations, Premiere Pro text formatting
 // (PC fonts, Bold/Italic/Underline, tracking, alignment, X/Y position,
 // text background plate, shadow color/opacity), Over-Video vs Export-Background
 // preview, and exact DirectWrite word-width measurement for MP4 export.
 
 import { ensureCueWords } from '../../captions/word-timing.js';
+import { captionBox } from '../../karaoke/caption-box.js';
 import { karaokeResolution, normalizeKaraokeStyle } from '../../karaoke/templates.js';
 
 function displayText(text, uppercase) {
@@ -132,30 +133,30 @@ function drawStyledWord(ctx, label, x, y, wordWidth, fillColor, style, canvasFon
   ctx.restore();
 }
 
-function measureOpticalVerticalBounds(ctx, labels, fontSize) {
+function measureWords(ctx, labels, style, canvasFontSize) {
   ctx.save();
   ctx.textBaseline = 'middle';
-  let maxAscent = 0;
-  let maxDescent = 0;
-  for (const label of labels) {
-    const m = ctx.measureText(label);
-    if (Number.isFinite(m.actualBoundingBoxAscent) && m.actualBoundingBoxAscent > maxAscent) {
-      maxAscent = m.actualBoundingBoxAscent;
-    }
-    if (Number.isFinite(m.actualBoundingBoxDescent) && m.actualBoundingBoxDescent > maxDescent) {
-      maxDescent = m.actualBoundingBoxDescent;
-    }
-  }
+  ctx.textAlign = 'left';
+  const measurements = labels.map(label => ctx.measureText(label));
+  const reference = ctx.measureText('Hg');
   ctx.restore();
-  if (maxAscent + maxDescent > 4) {
-    return {
-      glyphHeight: maxAscent + maxDescent,
-      opticalCenterY: (maxDescent - maxAscent) / 2
-    };
-  }
+  // ASS middle alignment centers the font line box. Canvas uses the em box.
+  const baselineOffset = ((reference.fontBoundingBoxAscent ?? 0) - (reference.fontBoundingBoxDescent ?? 0)) / 2;
+  const underlineBottom = canvasFontSize * 0.44 + Math.max(2, Math.round(canvasFontSize * 0.065));
   return {
-    glyphHeight: fontSize * 0.78,
-    opticalCenterY: -fontSize * 0.05
+    baselineOffset,
+    widths: measurements.map(metric => metric.width),
+    inkBounds: measurements.map(metric => {
+      const bounds = [-metric.actualBoundingBoxLeft, -metric.actualBoundingBoxAscent,
+        metric.actualBoundingBoxRight, metric.actualBoundingBoxDescent];
+      if (!bounds.every(Number.isFinite) || bounds[2] <= bounds[0] || bounds[3] <= bounds[1]) return null;
+      if (style.underline) {
+        bounds[0] = Math.min(bounds[0], 0);
+        bounds[2] = Math.max(bounds[2], metric.width);
+        bounds[3] = Math.max(bounds[3], underlineBottom);
+      }
+      return bounds;
+    })
   };
 }
 
@@ -171,21 +172,15 @@ export function measureCueWordMetrics(cues, rawStyle) {
   return (cues ?? []).map((cue) => {
     const words = ensureCueWords(cue);
     const labels = words.map((word) => displayText(word.text, style.uppercase));
-    const { glyphHeight, opticalCenterY } = measureOpticalVerticalBounds(ctx, labels, canvasFontSize);
-    return {
-      spaceWidth,
-      glyphHeight,
-      opticalOffsetY: opticalCenterY,
-      widths: labels.map((label) => ctx.measureText(label).width)
-    };
+    return { spaceWidth, ...measureWords(ctx, labels, style, canvasFontSize) };
   });
 }
 
 const frameMetricsCache = new WeakMap();
 
-export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '9:16', timeMs = 0, backdrop = 'video' }) {
+export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '9:16', timeMs = 0, backdrop = 'video', resolution = karaokeResolution(orientation) }) {
   const style = normalizeKaraokeStyle(rawStyle);
-  const { width, height } = karaokeResolution(orientation);
+  const { width, height } = resolution;
   if (ctx.canvas.width !== width || ctx.canvas.height !== height) {
     ctx.canvas.width = width;
     ctx.canvas.height = height;
@@ -207,17 +202,17 @@ export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '
   const fontString = buildFontString(style, canvasFontSize);
   ctx.font = fontString;
   applyLetterSpacing(ctx, style);
-  const metricsKey = `${fontString}|${style.letterSpacing}|${style.uppercase ? 1 : 0}|${cue.text}`;
+  const metricsKey = `${fontString}|${style.letterSpacing}|${style.uppercase}|${style.underline}|${cue.text}`;
   const cached = frameMetricsCache.get(ctx);
-  let labels, spaceW, widths, totalW;
+  let labels, spaceW, metrics, totalW;
   if (cached && cached.cue === cue && cached.key === metricsKey && cached.wordCount === words.length) {
-    ({ labels, spaceW, widths, totalW } = cached);
+    ({ labels, spaceW, metrics, totalW } = cached);
   } else {
     labels = words.map((word) => displayText(word.text, style.uppercase));
     spaceW = ctx.measureText(' ').width;
-    widths = labels.map((label) => ctx.measureText(label).width);
-    totalW = widths.reduce((sum, w) => sum + w, 0) + spaceW * Math.max(0, words.length - 1);
-    frameMetricsCache.set(ctx, { cue, key: metricsKey, wordCount: words.length, labels, spaceW, widths, totalW });
+    metrics = measureWords(ctx, labels, style, canvasFontSize);
+    totalW = metrics.widths.reduce((sum, w) => sum + w, 0) + spaceW * Math.max(0, words.length - 1);
+    frameMetricsCache.set(ctx, { cue, key: metricsKey, wordCount: words.length, labels, spaceW, metrics, totalW });
   }
 
   const anchorX = (width * style.positionX) / 100;
@@ -236,21 +231,17 @@ export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '
 
   const positions = [];
   let cursor = startX;
-  for (let i = 0; i < words.length; i += 1) {
-    positions.push({ x: cursor, w: widths[i] });
-    cursor += widths[i] + spaceW;
+  for (const w of metrics.widths) {
+    positions.push({ x: cursor, w });
+    cursor += w + spaceW;
   }
-
-  const { glyphHeight, opticalCenterY } = measureOpticalVerticalBounds(ctx, labels, canvasFontSize);
 
   // Layer 0: Premiere-style Text Background Plate behind the entire caption line
   if (style.textBgEnabled && style.textBgOpacity > 0) {
-    const padX = style.textBgPadding;
-    const padY = style.textBgPadding * 0.72;
-    const boxH = glyphHeight + padY * 2;
+    const box = captionBox(positions, metrics, style);
     ctx.save();
     ctx.fillStyle = hexToRgba(style.textBgColor, style.textBgOpacity);
-    drawRoundedRect(ctx, startX - padX, opticalCenterY - boxH / 2, totalW + padX * 2, boxH, style.textBgRadius);
+    drawRoundedRect(ctx, box.x, box.y, box.width, box.height, box.radius);
     ctx.fill();
     ctx.restore();
   }
@@ -258,24 +249,11 @@ export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '
   const activeIndex = findActiveWordIndex(words, timeMs);
 
   if (style.animation === 'highlight-box') {
-    const activeBox = positions[activeIndex];
-    const padX = style.boxPaddingX ?? style.fontSize * 0.24;
-    const padY = style.boxPaddingY ?? style.fontSize * 0.16;
-    const pillH = glyphHeight + padY * 2;
-    const pillR = style.boxRadius ?? style.fontSize * 0.24;
-    const offsetX = style.boxOffsetX ?? 0;
-    const offsetY = style.boxOffsetY ?? 0;
-    if ((style.boxOpacity ?? 100) > 0) {
+    if (style.boxOpacity > 0) {
+      const box = captionBox(positions, metrics, style, 1, activeIndex);
       ctx.save();
-      ctx.fillStyle = hexToRgba(style.boxColor, style.boxOpacity ?? 100);
-      drawRoundedRect(
-        ctx,
-        activeBox.x - padX + offsetX,
-        opticalCenterY - pillH / 2 + offsetY,
-        activeBox.w + padX * 2,
-        pillH,
-        pillR
-      );
+      ctx.fillStyle = hexToRgba(style.boxColor, style.boxOpacity);
+      drawRoundedRect(ctx, box.x, box.y, box.width, box.height, box.radius);
       ctx.fill();
       ctx.restore();
     }
@@ -332,9 +310,8 @@ export function renderKaraokeFrame(ctx, { cues, style: rawStyle, orientation = '
       ctx.restore();
     }
   } else {
-    // word-highlight
     for (let i = 0; i < words.length; i += 1) {
-      const color = i === activeIndex ? style.highlightColor : style.baseColor;
+      const color = style.animation === 'word-highlight' && i === activeIndex ? style.highlightColor : style.baseColor;
       drawStyledWord(ctx, labels[i], positions[i].x, 0, positions[i].w, color, style, canvasFontSize);
     }
   }

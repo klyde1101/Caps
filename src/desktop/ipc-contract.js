@@ -17,6 +17,8 @@ export const IPC_CHANNELS = Object.freeze({
   GET_PREVIEW: 'caps:get-preview',
   OPEN_SRT: 'caps:open-srt',
   GET_KARAOKE_TIMELINE: 'caps:get-karaoke-timeline',
+  LIST_KARAOKE_TEMPLATES: 'caps:list-karaoke-templates',
+  SAVE_KARAOKE_TEMPLATE: 'caps:save-karaoke-template',
   EXPORT_KARAOKE_MP4: 'caps:export-karaoke-mp4',
   CANCEL_KARAOKE_EXPORT: 'caps:cancel-karaoke-export',
   KARAOKE_EXPORT_PROGRESS: 'caps:karaoke-export-progress',
@@ -112,6 +114,19 @@ function validateKaraokeConfig(value) {
   }
 }
 
+export function validateKaraokeTemplate(value) {
+  assertRecord(value, 'Caption template');
+  assertKnownFields(value, new Set(['name', 'style']));
+  const name = typeof value.name === 'string' ? value.name.trim() : '';
+  if (!name || name.length > 60) throw new DesktopRequestError('INVALID_REQUEST', 'Enter a template name up to 60 characters.');
+  assertRecord(value.style, 'Caption template style');
+  try {
+    return { name, style: validateKaraokeStyle(value.style) };
+  } catch (error) {
+    throw new DesktopRequestError('INVALID_REQUEST', error.message);
+  }
+}
+
 export function validateKaraokeExportRequest(value) {
   assertRecord(value, 'Karaoke export request');
   assertKnownFields(value, new Set(['previewToken', 'outputPath', 'orientation', 'style', 'cues', 'wordMetrics']));
@@ -170,8 +185,18 @@ export function validateKaraokeExportRequest(value) {
         || metric.widths.some((w) => !Number.isFinite(w) || w < 0 || w > 100000)) {
         throw new DesktopRequestError('INVALID_REQUEST', 'wordMetrics.widths must be an array of finite numbers.');
       }
+      if (metric.inkBounds !== undefined && (!Array.isArray(metric.inkBounds)
+        || metric.inkBounds.length !== metric.widths.length || metric.inkBounds.some((bounds) => bounds !== null
+          && (!Array.isArray(bounds) || bounds.length !== 4
+            || bounds.some((edge) => !Number.isFinite(edge) || Math.abs(edge) > 100000)
+            || bounds[0] >= bounds[2] || bounds[1] >= bounds[3])))) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'wordMetrics.inkBounds must contain valid bounds for each word.');
+      }
       if (metric.spaceWidth !== undefined && (!Number.isFinite(metric.spaceWidth) || metric.spaceWidth < 0 || metric.spaceWidth > 10000)) {
         throw new DesktopRequestError('INVALID_REQUEST', 'wordMetrics.spaceWidth must be a finite number.');
+      }
+      if (metric.baselineOffset !== undefined && (!Number.isFinite(metric.baselineOffset) || Math.abs(metric.baselineOffset) > 10000)) {
+        throw new DesktopRequestError('INVALID_REQUEST', 'wordMetrics.baselineOffset must be a finite number.');
       }
       if (metric.glyphHeight !== undefined && (!Number.isFinite(metric.glyphHeight) || metric.glyphHeight <= 0 || metric.glyphHeight > 10000)) {
         throw new DesktopRequestError('INVALID_REQUEST', 'wordMetrics.glyphHeight must be a positive finite number.');

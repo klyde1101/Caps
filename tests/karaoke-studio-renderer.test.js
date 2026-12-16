@@ -24,7 +24,7 @@ function deferred() {
 
 function element() {
   return {
-    dataset: {}, style: {}, options: [], textContent: '', events: new Map(), classList: { toggle() {} },
+    dataset: {}, style: { setProperty() {} }, options: [], textContent: '', events: new Map(), classList: { toggle() {} },
     addEventListener(name, callback) { this.events.set(name, callback); },
     replaceChildren() { this.options = []; },
     append(...children) { this.options.push(...children); },

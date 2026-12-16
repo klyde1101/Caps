@@ -2,6 +2,7 @@
 // background presets, and style validation/normalization.
 
 export const KARAOKE_ANIMATIONS = Object.freeze([
+  Object.freeze({ id: 'none', label: 'No animation', description: 'Shows the full caption in its base style' }),
   Object.freeze({ id: 'karaoke-fill', label: 'Karaoke Fill', description: 'Left-to-right color sweep across each word' }),
   Object.freeze({ id: 'word-highlight', label: 'Word Highlight', description: 'Active spoken word switches color' }),
   Object.freeze({ id: 'pop-bounce', label: 'Pop / Bounce', description: 'Active word scales up with highlight color' }),

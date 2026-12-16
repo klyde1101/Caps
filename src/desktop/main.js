@@ -11,7 +11,7 @@ import { JobController } from './job-controller.js';
 import { createPreviewStore } from './preview-store.js';
 import { createMediaPreview } from './media-preview.js';
 import { ffmpegDirectory } from '../whisperx-runner.js';
-import { createSettingsStore } from './settings-store.js';
+import { createKaraokeTemplateStore, createSettingsStore } from './settings-store.js';
 import { createSplashWindowOptions, createWindowOptions, SECURITY_WEB_PREFERENCES } from './window-config.js';
 import { prepareOutput } from './output-safeguards.js';
 import { ModelDownloadManager } from './model-download-manager.js';
@@ -219,7 +219,7 @@ async function scheduleEnginePrewarm() {
   } catch { /* Pre-warming is best-effort; jobs still load on demand. */ }
 }
 
-function registerIpcHandlers(settings) {
+function registerIpcHandlers(settings, karaokeTemplates) {
   ipcMain.handle(IPC_CHANNELS.GET_LEGAL_DOCUMENT, safeHandler(async (_event, id) => readLegalDocument(id)));
   ipcMain.handle(IPC_CHANNELS.GET_APP_UPDATE, safeHandler(async () => appUpdates.snapshot()));
   ipcMain.handle(IPC_CHANNELS.CHECK_APP_UPDATE, safeHandler(async () => appUpdates.check()));
@@ -421,6 +421,8 @@ function registerIpcHandlers(settings) {
     return true;
   }));
   ipcMain.handle(IPC_CHANNELS.SAVE_CAPTIONS, safeHandler(async (_event, request) => previews.save(request)));
+  ipcMain.handle(IPC_CHANNELS.LIST_KARAOKE_TEMPLATES, safeHandler(() => karaokeTemplates.read()));
+  ipcMain.handle(IPC_CHANNELS.SAVE_KARAOKE_TEMPLATE, safeHandler((_event, template) => karaokeTemplates.save(template)));
   ipcMain.handle(IPC_CHANNELS.GET_SETTINGS, safeHandler(async () => settings.read()));
   ipcMain.handle(IPC_CHANNELS.SAVE_SETTINGS, safeHandler(async (_event, value) => {
     const saved = await settings.save(value);
@@ -517,8 +519,9 @@ app.whenReady().then(async () => {
   void createSplashWindow();
   void mediaPreviews.prune({ removePartials: true }).catch(() => {});
   downloadsReady = modelDownloads.initialize().catch(error => startupLog('download-state-failed', error));
-  settingsStore = createSettingsStore(app.getPath('userData'));
-  registerIpcHandlers(settingsStore);
+  const userData = app.getPath('userData');
+  settingsStore = createSettingsStore(userData);
+  registerIpcHandlers(settingsStore, createKaraokeTemplateStore(userData));
   createWindow();
   void appUpdates.initialize().then(() => {
     const check = () => { if (appUpdates.snapshot().automatic) void appUpdates.check(); };

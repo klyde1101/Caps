@@ -343,8 +343,8 @@
             </div>
           </div>
           <div id="review-karaoke-pane" class="review-pane" role="tabpanel" aria-labelledby="review-tab-karaoke" hidden>
-            <div class="karaoke-studio pr-inspector">
-              <details class="pr-section pr-section-templates" open>
+            <div class="karaoke-studio pr-inspector" role="region" aria-label="Custom Caption controls" tabindex="0">
+              <details class="pr-section" open>
                 <summary class="pr-section-summary">
                   <span class="pr-chevron" aria-hidden="true">▾</span>
                   <span>Templates</span>
@@ -357,298 +357,311 @@
                       <button type="button" data-backdrop="background" aria-pressed="false">Export BG</button>
                     </div>
                   </div>
+                  <form id="karaoke-save-template" class="pr-template-form">
+                    <input id="karaoke-template-name" class="pr-search" type="text" maxlength="60" required placeholder="Template name" aria-label="Template name" autocomplete="off">
+                    <button id="karaoke-save-template-button" type="submit" class="secondary">Save template</button>
+                  </form>
+                  <div id="karaoke-saved-templates" class="karaoke-template-grid" role="group" aria-label="Saved caption templates" hidden></div>
                   <div id="karaoke-template-grid" class="karaoke-template-grid" aria-label="TikTok caption templates"></div>
                 </div>
               </details>
 
-              <div class="pr-inspector-columns">
-                <div class="pr-col">
-                  <details class="pr-section" open>
-                    <summary class="pr-section-summary">
-                      <span class="pr-chevron" aria-hidden="true">▾</span>
-                      <span>Transform</span>
-                    </summary>
-                    <div class="pr-section-body">
-                      <div class="pr-row-grid">
-                        <span class="pr-prop-label">Position</span>
-                        <div class="pr-xy-pair">
-                          <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                            <input id="karaoke-position-x" class="pr-num" type="number" min="10" max="90" step="1" value="50" aria-label="Position X percent">
-                            <span class="pr-unit">% X</span>
-                          </label>
-                          <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                            <input id="karaoke-position-y" class="pr-num" type="number" min="12" max="92" step="1" value="74" aria-label="Position Y percent">
-                            <span class="pr-unit">% Y</span>
-                          </label>
-                        </div>
-                        <span></span>
-                      </div>
-                      <div class="pr-row-grid">
-                        <label class="pr-prop-label" for="karaoke-animation">Animation</label>
-                        <select id="karaoke-animation" class="pr-select"></select>
-                        <span></span>
-                      </div>
-                      <div id="karaoke-pop-scale-row" class="pr-row-grid" hidden>
-                        <label class="pr-prop-label" for="karaoke-pop-scale">Pop Scale</label>
-                        <input id="karaoke-pop-scale" class="pr-slider" type="range" min="100" max="150" step="2" value="120">
-                        <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                          <input id="karaoke-pop-scale-value" class="pr-num" type="number" min="100" max="150" step="1" value="120" aria-label="Pop scale percent">
-                          <span class="pr-unit">%</span>
-                        </label>
-                      </div>
-                    </div>
-                  </details>
-
-                  <details class="pr-section" open>
-                    <summary class="pr-section-summary">
-                      <span class="pr-chevron" aria-hidden="true">▾</span>
-                      <span>Text</span>
-                    </summary>
-                    <div class="pr-section-body">
-                      <div class="pr-row-grid pr-row-font">
-                        <span class="pr-prop-label">Font</span>
-                        <div id="karaoke-font-dropdown" class="pr-font-dropdown">
-                          <button id="karaoke-font-trigger" class="pr-font-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Select font family">
-                            <span id="karaoke-font-current" class="pr-font-current">Impact</span>
-                            <span class="pr-font-chevron" aria-hidden="true">▾</span>
-                          </button>
-                          <div id="karaoke-font-menu" class="pr-font-menu" hidden>
-                            <div class="pr-font-menu-head">
-                              <input id="karaoke-font-search" class="pr-search" type="search" placeholder="Filter fonts…" aria-label="Filter installed PC fonts">
-                              <span id="karaoke-font-count" class="pr-muted-meta">PC fonts</span>
-                            </div>
-                            <div id="karaoke-font-options" class="pr-font-options" role="listbox" aria-label="Installed PC fonts"></div>
-                          </div>
-                          <select id="karaoke-font" class="sr-only" tabindex="-1" aria-hidden="true"></select>
-                        </div>
-                        <span></span>
-                      </div>
-
-                      <div class="pr-row-grid">
-                        <span class="pr-prop-label">Style</span>
-                        <div class="pr-toolbar-row">
-                          <div class="pr-icon-group" role="group" aria-label="Faux styles">
-                            <button type="button" id="karaoke-bold" class="pr-icon-btn" aria-pressed="true" title="Faux Bold" aria-label="Faux Bold"><span class="pr-glyph-b" aria-hidden="true">T</span></button>
-                            <button type="button" id="karaoke-italic" class="pr-icon-btn" aria-pressed="false" title="Faux Italic" aria-label="Faux Italic"><span class="pr-glyph-i" aria-hidden="true">T</span></button>
-                            <button type="button" id="karaoke-uppercase" class="pr-icon-btn" aria-pressed="false" title="All Caps" aria-label="All Caps"><span class="pr-glyph-caps" aria-hidden="true">TT</span></button>
-                            <button type="button" id="karaoke-underline" class="pr-icon-btn" aria-pressed="false" title="Underline" aria-label="Underline"><span class="pr-glyph-u" aria-hidden="true">T</span></button>
-                          </div>
-                          <div id="karaoke-align-group" class="pr-icon-group" role="group" aria-label="Text alignment">
-                            <button type="button" class="pr-icon-btn" data-align="left" aria-pressed="false" title="Left align" aria-label="Left align">
-                              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M2 6.5h8M2 9.5h11M2 12.5h7"/></svg>
-                            </button>
-                            <button type="button" class="pr-icon-btn" data-align="center" aria-pressed="true" title="Center align" aria-label="Center align">
-                              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M4 6.5h8M2.5 9.5h11M4.5 12.5h7"/></svg>
-                            </button>
-                            <button type="button" class="pr-icon-btn" data-align="right" aria-pressed="false" title="Right align" aria-label="Right align">
-                              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M6 6.5h8M3 9.5h11M7 12.5h7"/></svg>
-                            </button>
-                          </div>
-                        </div>
-                        <span></span>
-                      </div>
-
-                      <div class="pr-row-grid">
-                        <label class="pr-prop-label" for="karaoke-font-size">Font Size</label>
-                        <input id="karaoke-font-size" class="pr-slider" type="range" min="28" max="140" step="1" value="72">
-                        <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                          <input id="karaoke-font-size-value" class="pr-num" type="number" min="28" max="140" step="1" value="72" aria-label="Font size">
-                          <span class="pr-unit">px</span>
-                        </label>
-                      </div>
-
-                      <div class="pr-row-grid">
-                        <label class="pr-prop-label" for="karaoke-letter-spacing" title="Adjust horizontal space between characters (tracking)">Letter spacing</label>
-                        <input id="karaoke-letter-spacing" class="pr-slider" type="range" min="-5" max="30" step="1" value="0" aria-label="Letter spacing">
-                        <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                          <input id="karaoke-letter-spacing-value" class="pr-num" type="number" min="-5" max="30" step="1" value="0" aria-label="Letter spacing value">
-                          <span class="pr-unit">px</span>
-                        </label>
-                      </div>
-                    </div>
-                  </details>
+              <details class="pr-section" open>
+                <summary class="pr-section-summary">
+                  <span class="pr-chevron" aria-hidden="true">▾</span>
+                  <span>Animation</span>
+                </summary>
+                <div class="pr-section-body">
+                  <span class="pr-muted-meta">Hover over a card or focus it to preview.</span>
+                  <div id="karaoke-animation-grid" class="karaoke-template-grid karaoke-animation-grid" role="group" aria-label="Caption animations"></div>
+                  <div id="karaoke-pop-scale-row" class="pr-row-grid" hidden>
+                    <label class="pr-prop-label" for="karaoke-pop-scale">Pop Scale</label>
+                    <input id="karaoke-pop-scale" class="pr-slider" type="range" min="100" max="150" step="2" value="120">
+                    <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                      <input id="karaoke-pop-scale-value" class="pr-num" type="number" min="100" max="150" step="1" value="120" aria-label="Pop scale percent">
+                      <span class="pr-unit">%</span>
+                    </label>
+                  </div>
                 </div>
+              </details>
 
-                <div class="pr-col">
-                  <details class="pr-section" open>
-                    <summary class="pr-section-summary">
-                      <span class="pr-chevron" aria-hidden="true">▾</span>
-                      <span>Appearance</span>
-                    </summary>
-                    <div class="pr-section-body pr-appearance-body">
-                      <!-- Fill -->
-                      <div class="pr-appear-group">
-                        <div class="pr-appear-title">Fill</div>
-                        <div class="pr-swatch-row">
-                          <label class="pr-swatch-item">
-                            <input id="karaoke-base-color" class="pr-swatch" type="color" value="#FFFFFF" aria-label="Base fill color">
-                            <span>Base</span>
-                          </label>
-                          <label class="pr-swatch-item">
-                            <input id="karaoke-highlight-color" class="pr-swatch" type="color" value="#39FF14" aria-label="Active highlight color">
-                            <span>Active</span>
-                          </label>
+              <div class="pr-inspector-columns">
+                <details class="pr-section" open>
+                  <summary class="pr-section-summary">
+                    <span class="pr-chevron" aria-hidden="true">▾</span>
+                    <span>Transform</span>
+                  </summary>
+                  <div class="pr-section-body">
+                    <div class="pr-row-grid">
+                      <span class="pr-prop-label">Position</span>
+                      <div class="pr-xy-pair">
+                        <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                          <input id="karaoke-position-x" class="pr-num" type="number" min="10" max="90" step="1" value="50" aria-label="Position X percent">
+                          <span class="pr-unit">% X</span>
+                        </label>
+                        <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                          <input id="karaoke-position-y" class="pr-num" type="number" min="12" max="92" step="1" value="74" aria-label="Position Y percent">
+                          <span class="pr-unit">% Y</span>
+                        </label>
+                      </div>
+                      <span></span>
+                    </div>
+                  </div>
+                </details>
+
+                <details class="pr-section" open>
+                  <summary class="pr-section-summary">
+                    <span class="pr-chevron" aria-hidden="true">▾</span>
+                    <span>Export Background</span>
+                  </summary>
+                  <div class="pr-section-body">
+                    <div class="pr-prop-row">
+                      <span class="pr-prop-label">Color</span>
+                      <button id="karaoke-export-bg-color" class="pr-swatch" type="button" aria-label="Export background color"></button>
+                    </div>
+                    <div class="pr-prop-row">
+                      <label class="pr-prop-label" for="karaoke-fps">Frame rate</label>
+                      <select id="karaoke-fps" class="pr-select">
+                        <option value="30">30 FPS</option>
+                        <option value="60">60 FPS</option>
+                      </select>
+                    </div>
+                    <div id="karaoke-audio-row" class="pr-prop-row">
+                      <label class="karaoke-checkbox"><input id="karaoke-include-audio" class="pr-check" type="checkbox"><span>Include source audio in MP4</span></label>
+                    </div>
+                  </div>
+                </details>
+
+                <details class="pr-section" open>
+                  <summary class="pr-section-summary">
+                    <span class="pr-chevron" aria-hidden="true">▾</span>
+                    <span>Text</span>
+                  </summary>
+                  <div class="pr-section-body">
+                    <div class="pr-row-grid pr-row-font">
+                      <span class="pr-prop-label">Font</span>
+                      <div id="karaoke-font-dropdown" class="pr-font-dropdown">
+                        <button id="karaoke-font-trigger" class="pr-font-trigger" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Select font family">
+                          <span id="karaoke-font-current" class="pr-font-current">Impact</span>
+                          <span class="pr-font-chevron" aria-hidden="true">▾</span>
+                        </button>
+                        <div id="karaoke-font-menu" class="pr-font-menu" hidden>
+                          <div class="pr-font-menu-head">
+                            <input id="karaoke-font-search" class="pr-search" type="search" placeholder="Filter fonts…" aria-label="Filter installed PC fonts">
+                            <span id="karaoke-font-count" class="pr-muted-meta">PC fonts</span>
+                          </div>
+                          <div id="karaoke-font-options" class="pr-font-options" role="listbox" aria-label="Installed PC fonts"></div>
+                        </div>
+                        <select id="karaoke-font" class="sr-only" tabindex="-1" aria-hidden="true"></select>
+                      </div>
+                      <span></span>
+                    </div>
+
+                    <div class="pr-row-grid">
+                      <span class="pr-prop-label">Style</span>
+                      <div class="pr-toolbar-row">
+                        <div class="pr-icon-group" role="group" aria-label="Faux styles">
+                          <button type="button" id="karaoke-bold" class="pr-icon-btn" aria-pressed="true" title="Faux Bold" aria-label="Faux Bold"><span class="pr-glyph-b" aria-hidden="true">T</span></button>
+                          <button type="button" id="karaoke-italic" class="pr-icon-btn" aria-pressed="false" title="Faux Italic" aria-label="Faux Italic"><span class="pr-glyph-i" aria-hidden="true">T</span></button>
+                          <button type="button" id="karaoke-uppercase" class="pr-icon-btn" aria-pressed="false" title="All Caps" aria-label="All Caps"><span class="pr-glyph-caps" aria-hidden="true">TT</span></button>
+                          <button type="button" id="karaoke-underline" class="pr-icon-btn" aria-pressed="false" title="Underline" aria-label="Underline"><span class="pr-glyph-u" aria-hidden="true">T</span></button>
+                        </div>
+                        <div id="karaoke-align-group" class="pr-icon-group" role="group" aria-label="Text alignment">
+                          <button type="button" class="pr-icon-btn" data-align="left" aria-pressed="false" title="Left align" aria-label="Left align">
+                            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M2 6.5h8M2 9.5h11M2 12.5h7"/></svg>
+                          </button>
+                          <button type="button" class="pr-icon-btn" data-align="center" aria-pressed="true" title="Center align" aria-label="Center align">
+                            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M4 6.5h8M2.5 9.5h11M4.5 12.5h7"/></svg>
+                          </button>
+                          <button type="button" class="pr-icon-btn" data-align="right" aria-pressed="false" title="Right align" aria-label="Right align">
+                            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3.5h12M6 6.5h8M3 9.5h11M7 12.5h7"/></svg>
+                          </button>
                         </div>
                       </div>
+                      <span></span>
+                    </div>
 
-                      <!-- Highlight Pill (editable element parameters for highlight-box templates) -->
-                      <div id="karaoke-box-color-row" class="pr-appear-group" hidden>
-                        <div class="pr-appear-title">Highlight Pill</div>
-                        <div class="pr-appear-inline">
-                          <input id="karaoke-box-color" class="pr-swatch" type="color" value="#7C3AED" aria-label="Highlight pill color">
-                          <span class="pr-muted-meta">Active word box</span>
+                    <div class="pr-row-grid">
+                      <label class="pr-prop-label" for="karaoke-font-size">Font Size</label>
+                      <input id="karaoke-font-size" class="pr-slider" type="range" min="28" max="140" step="1" value="72">
+                      <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                        <input id="karaoke-font-size-value" class="pr-num" type="number" min="28" max="140" step="1" value="72" aria-label="Font size">
+                        <span class="pr-unit">px</span>
+                      </label>
+                    </div>
+
+                    <div class="pr-row-grid">
+                      <label class="pr-prop-label" for="karaoke-letter-spacing" title="Adjust horizontal space between characters (tracking)">Letter spacing</label>
+                      <input id="karaoke-letter-spacing" class="pr-slider" type="range" min="-5" max="30" step="1" value="0" aria-label="Letter spacing">
+                      <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                        <input id="karaoke-letter-spacing-value" class="pr-num" type="number" min="-5" max="30" step="1" value="0" aria-label="Letter spacing value">
+                        <span class="pr-unit">px</span>
+                      </label>
+                    </div>
+                  </div>
+                </details>
+
+                <details class="pr-section" open>
+                  <summary class="pr-section-summary">
+                    <span class="pr-chevron" aria-hidden="true">▾</span>
+                    <span>Appearance</span>
+                  </summary>
+                  <div class="pr-section-body pr-appearance-body">
+                    <!-- Fill -->
+                    <div class="pr-appear-group">
+                      <div class="pr-appear-title">Fill</div>
+                      <div class="pr-swatch-row">
+                        <div class="pr-swatch-item">
+                          <button id="karaoke-base-color" class="pr-swatch" type="button" aria-label="Base fill color"></button>
+                          <span>Base</span>
                         </div>
-                        <div class="pr-bg-sliders">
-                          <div class="pr-icon-slider">
-                            <span class="pr-mini-icon pr-checker-icon" title="Pill opacity" aria-hidden="true"></span>
-                            <input id="karaoke-box-opacity" class="pr-slider" type="range" min="0" max="100" step="1" value="100" aria-label="Highlight pill opacity">
-                            <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                              <input id="karaoke-box-opacity-value" class="pr-num" type="number" min="0" max="100" step="1" value="100" aria-label="Highlight pill opacity percent">
-                              <span class="pr-unit">%</span>
-                            </label>
-                          </div>
-                          <div class="pr-icon-slider">
-                            <span class="pr-mini-label" title="Horizontal padding">Pad X</span>
-                            <input id="karaoke-box-pad-x" class="pr-slider" type="range" min="0" max="48" step="1" value="16" aria-label="Highlight pill horizontal padding">
-                            <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                              <input id="karaoke-box-pad-x-value" class="pr-num" type="number" min="0" max="48" step="1" value="16" aria-label="Highlight pill horizontal padding pixels">
-                              <span class="pr-unit">px</span>
-                            </label>
-                          </div>
-                          <div class="pr-icon-slider">
-                            <span class="pr-mini-label" title="Vertical padding">Pad Y</span>
-                            <input id="karaoke-box-pad-y" class="pr-slider" type="range" min="0" max="40" step="1" value="12" aria-label="Highlight pill vertical padding">
-                            <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                              <input id="karaoke-box-pad-y-value" class="pr-num" type="number" min="0" max="40" step="1" value="12" aria-label="Highlight pill vertical padding pixels">
-                              <span class="pr-unit">px</span>
-                            </label>
-                          </div>
-                          <div class="pr-icon-slider">
-                            <svg class="pr-mini-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13V8a5 5 0 0 1 5-5h5"/></svg>
-                            <input id="karaoke-box-radius" class="pr-slider" type="range" min="0" max="40" step="1" value="16" aria-label="Highlight pill corner radius">
-                            <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                              <input id="karaoke-box-radius-value" class="pr-num" type="number" min="0" max="40" step="1" value="16" aria-label="Highlight pill corner radius pixels">
-                              <span class="pr-unit">px</span>
-                            </label>
-                          </div>
-                          <div class="pr-icon-slider">
-                            <span class="pr-mini-label" title="Horizontal offset">Off X</span>
-                            <input id="karaoke-box-offset-x" class="pr-slider" type="range" min="-30" max="30" step="1" value="0" aria-label="Highlight pill horizontal offset">
-                            <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                              <input id="karaoke-box-offset-x-value" class="pr-num" type="number" min="-30" max="30" step="1" value="0" aria-label="Highlight pill horizontal offset pixels">
-                              <span class="pr-unit">px</span>
-                            </label>
-                          </div>
-                          <div class="pr-icon-slider">
-                            <span class="pr-mini-label" title="Vertical offset">Off Y</span>
-                            <input id="karaoke-box-offset-y" class="pr-slider" type="range" min="-30" max="30" step="1" value="0" aria-label="Highlight pill vertical offset">
-                            <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                              <input id="karaoke-box-offset-y-value" class="pr-num" type="number" min="-30" max="30" step="1" value="0" aria-label="Highlight pill vertical offset pixels">
-                              <span class="pr-unit">px</span>
-                            </label>
-                          </div>
+                        <div class="pr-swatch-item">
+                          <button id="karaoke-highlight-color" class="pr-swatch" type="button" aria-label="Active highlight color"></button>
+                          <span>Active</span>
                         </div>
                       </div>
+                    </div>
 
-                      <!-- Stroke -->
-                      <div class="pr-appear-group">
-                        <div class="pr-appear-title">Stroke</div>
-                        <div class="pr-appear-inline">
-                          <input id="karaoke-stroke-enabled" class="pr-check" type="checkbox" checked aria-label="Enable stroke">
-                          <input id="karaoke-outline-color" class="pr-swatch" type="color" value="#000000" aria-label="Stroke color">
-                          <input id="karaoke-outline-width" class="pr-slider" type="range" min="0" max="14" step="1" value="6" aria-label="Stroke width">
+                    <!-- Highlight Pill (editable element parameters for highlight-box templates) -->
+                    <div id="karaoke-box-color-row" class="pr-appear-group" hidden>
+                      <div class="pr-appear-title">Highlight Pill</div>
+                      <div class="pr-appear-inline">
+                        <button id="karaoke-box-color" class="pr-swatch" type="button" aria-label="Highlight pill color"></button>
+                        <span class="pr-muted-meta">Active word box</span>
+                      </div>
+                      <div class="pr-bg-sliders">
+                        <div class="pr-icon-slider">
+                          <span class="pr-mini-icon pr-checker-icon" title="Pill opacity" aria-hidden="true"></span>
+                          <input id="karaoke-box-opacity" class="pr-slider" type="range" min="0" max="100" step="1" value="100" aria-label="Highlight pill opacity">
                           <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                            <input id="karaoke-outline-width-value" class="pr-num" type="number" min="0" max="14" step="1" value="6" aria-label="Stroke width pixels">
+                            <input id="karaoke-box-opacity-value" class="pr-num" type="number" min="0" max="100" step="1" value="100" aria-label="Highlight pill opacity percent">
+                            <span class="pr-unit">%</span>
+                          </label>
+                        </div>
+                        <div class="pr-icon-slider">
+                          <span class="pr-mini-label" title="Horizontal padding">Pad X</span>
+                          <input id="karaoke-box-pad-x" class="pr-slider" type="range" min="0" max="48" step="1" value="16" aria-label="Highlight pill horizontal padding">
+                          <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                            <input id="karaoke-box-pad-x-value" class="pr-num" type="number" min="0" max="48" step="1" value="16" aria-label="Highlight pill horizontal padding pixels">
+                            <span class="pr-unit">px</span>
+                          </label>
+                        </div>
+                        <div class="pr-icon-slider">
+                          <span class="pr-mini-label" title="Vertical padding">Pad Y</span>
+                          <input id="karaoke-box-pad-y" class="pr-slider" type="range" min="0" max="40" step="1" value="12" aria-label="Highlight pill vertical padding">
+                          <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                            <input id="karaoke-box-pad-y-value" class="pr-num" type="number" min="0" max="40" step="1" value="12" aria-label="Highlight pill vertical padding pixels">
+                            <span class="pr-unit">px</span>
+                          </label>
+                        </div>
+                        <div class="pr-icon-slider">
+                          <svg class="pr-mini-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13V8a5 5 0 0 1 5-5h5"/></svg>
+                          <input id="karaoke-box-radius" class="pr-slider" type="range" min="0" max="40" step="1" value="16" aria-label="Highlight pill corner radius">
+                          <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                            <input id="karaoke-box-radius-value" class="pr-num" type="number" min="0" max="40" step="1" value="16" aria-label="Highlight pill corner radius pixels">
+                            <span class="pr-unit">px</span>
+                          </label>
+                        </div>
+                        <div class="pr-icon-slider">
+                          <span class="pr-mini-label" title="Horizontal offset">Off X</span>
+                          <input id="karaoke-box-offset-x" class="pr-slider" type="range" min="-30" max="30" step="1" value="0" aria-label="Highlight pill horizontal offset">
+                          <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                            <input id="karaoke-box-offset-x-value" class="pr-num" type="number" min="-30" max="30" step="1" value="0" aria-label="Highlight pill horizontal offset pixels">
+                            <span class="pr-unit">px</span>
+                          </label>
+                        </div>
+                        <div class="pr-icon-slider">
+                          <span class="pr-mini-label" title="Vertical offset">Off Y</span>
+                          <input id="karaoke-box-offset-y" class="pr-slider" type="range" min="-30" max="30" step="1" value="0" aria-label="Highlight pill vertical offset">
+                          <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                            <input id="karaoke-box-offset-y-value" class="pr-num" type="number" min="-30" max="30" step="1" value="0" aria-label="Highlight pill vertical offset pixels">
                             <span class="pr-unit">px</span>
                           </label>
                         </div>
                       </div>
+                    </div>
 
-                      <!-- Background (Text background box — Premiere 3-slider layout) -->
-                      <div class="pr-appear-group">
-                        <div class="pr-appear-title">Background</div>
-                        <div class="pr-appear-inline">
-                          <input id="karaoke-text-bg-enabled" class="pr-check" type="checkbox" aria-label="Enable text background">
-                          <input id="karaoke-text-bg-color" class="pr-swatch" type="color" value="#000000" aria-label="Text background color">
-                        </div>
-                        <div id="karaoke-text-bg-controls" class="pr-bg-sliders" hidden>
-                          <div class="pr-icon-slider">
-                            <span class="pr-mini-icon pr-checker-icon" title="Opacity" aria-hidden="true"></span>
-                            <input id="karaoke-text-bg-opacity" class="pr-slider" type="range" min="0" max="100" step="1" value="70" aria-label="Background opacity">
-                            <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                              <input id="karaoke-text-bg-opacity-value" class="pr-num" type="number" min="0" max="100" step="1" value="70" aria-label="Background opacity percent">
-                              <span class="pr-unit">%</span>
-                            </label>
-                          </div>
-                          <div class="pr-icon-slider">
-                            <svg class="pr-mini-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><rect x="5" y="5" width="6" height="6"/></svg>
-                            <input id="karaoke-text-bg-padding" class="pr-slider" type="range" min="4" max="48" step="1" value="18" aria-label="Background size">
-                            <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                              <input id="karaoke-text-bg-padding-value" class="pr-num" type="number" min="4" max="48" step="1" value="18" aria-label="Background padding pixels">
-                              <span class="pr-unit">px</span>
-                            </label>
-                          </div>
-                          <div class="pr-icon-slider">
-                            <svg class="pr-mini-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13V8a5 5 0 0 1 5-5h5"/></svg>
-                            <input id="karaoke-text-bg-radius" class="pr-slider" type="range" min="0" max="40" step="1" value="12" aria-label="Background corner radius">
-                            <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                              <input id="karaoke-text-bg-radius-value" class="pr-num" type="number" min="0" max="40" step="1" value="12" aria-label="Background corner radius pixels">
-                              <span class="pr-unit">px</span>
-                            </label>
-                          </div>
-                        </div>
+                    <!-- Stroke -->
+                    <div class="pr-appear-group">
+                      <div class="pr-appear-title">Stroke</div>
+                      <div class="pr-appear-inline">
+                        <input id="karaoke-stroke-enabled" class="pr-check" type="checkbox" checked aria-label="Enable stroke">
+                        <button id="karaoke-outline-color" class="pr-swatch" type="button" aria-label="Stroke color"></button>
+                        <input id="karaoke-outline-width" class="pr-slider" type="range" min="0" max="14" step="1" value="6" aria-label="Stroke width">
+                        <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                          <input id="karaoke-outline-width-value" class="pr-num" type="number" min="0" max="14" step="1" value="6" aria-label="Stroke width pixels">
+                          <span class="pr-unit">px</span>
+                        </label>
                       </div>
+                    </div>
 
-                      <!-- Shadow -->
-                      <div class="pr-appear-group">
-                        <div class="pr-appear-title">Shadow</div>
-                        <div class="pr-appear-inline">
-                          <input id="karaoke-shadow-enabled" class="pr-check" type="checkbox" checked aria-label="Enable shadow">
-                          <input id="karaoke-shadow-color" class="pr-swatch" type="color" value="#000000" aria-label="Shadow color">
+                    <!-- Background (Text background box — Premiere 3-slider layout) -->
+                    <div class="pr-appear-group">
+                      <div class="pr-appear-title">Background</div>
+                      <div class="pr-appear-inline">
+                        <input id="karaoke-text-bg-enabled" class="pr-check" type="checkbox" aria-label="Enable text background">
+                        <button id="karaoke-text-bg-color" class="pr-swatch" type="button" aria-label="Text background color"></button>
+                      </div>
+                      <div id="karaoke-text-bg-controls" class="pr-bg-sliders" hidden>
+                        <div class="pr-icon-slider">
+                          <span class="pr-mini-icon pr-checker-icon" title="Opacity" aria-hidden="true"></span>
+                          <input id="karaoke-text-bg-opacity" class="pr-slider" type="range" min="0" max="100" step="1" value="70" aria-label="Background opacity">
+                          <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                            <input id="karaoke-text-bg-opacity-value" class="pr-num" type="number" min="0" max="100" step="1" value="70" aria-label="Background opacity percent">
+                            <span class="pr-unit">%</span>
+                          </label>
                         </div>
-                        <div id="karaoke-shadow-controls" class="pr-bg-sliders">
-                          <div class="pr-icon-slider">
-                            <span class="pr-mini-icon pr-checker-icon" title="Shadow opacity" aria-hidden="true"></span>
-                            <input id="karaoke-shadow-opacity" class="pr-slider" type="range" min="0" max="100" step="1" value="60" aria-label="Shadow opacity">
-                            <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                              <input id="karaoke-shadow-opacity-value" class="pr-num" type="number" min="0" max="100" step="1" value="60" aria-label="Shadow opacity percent">
-                              <span class="pr-unit">%</span>
-                            </label>
-                          </div>
-                          <div class="pr-icon-slider">
-                            <span class="pr-mini-label" title="Shadow distance">Dist</span>
-                            <input id="karaoke-shadow-depth" class="pr-slider" type="range" min="0" max="10" step="1" value="3" aria-label="Shadow distance">
-                            <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
-                              <input id="karaoke-shadow-depth-value" class="pr-num" type="number" min="0" max="10" step="1" value="3" aria-label="Shadow distance pixels">
-                              <span class="pr-unit">px</span>
-                            </label>
-                          </div>
+                        <div class="pr-icon-slider">
+                          <svg class="pr-mini-svg" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1"/><rect x="5" y="5" width="6" height="6"/></svg>
+                          <input id="karaoke-text-bg-padding" class="pr-slider" type="range" min="4" max="48" step="1" value="18" aria-label="Background size" title="Padding scales with the font size">
+                          <label class="pr-num-wrap" title="Padding scales with the font size">
+                            <input id="karaoke-text-bg-padding-value" class="pr-num" type="number" min="4" max="48" step="1" value="18" aria-label="Background padding pixels">
+                            <span class="pr-unit">px</span>
+                          </label>
+                        </div>
+                        <div class="pr-icon-slider">
+                          <svg class="pr-mini-svg" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13V8a5 5 0 0 1 5-5h5"/></svg>
+                          <input id="karaoke-text-bg-radius" class="pr-slider" type="range" min="0" max="40" step="1" value="12" aria-label="Background corner radius">
+                          <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                            <input id="karaoke-text-bg-radius-value" class="pr-num" type="number" min="0" max="40" step="1" value="12" aria-label="Background corner radius pixels">
+                            <span class="pr-unit">px</span>
+                          </label>
                         </div>
                       </div>
                     </div>
-                  </details>
 
-                  <details class="pr-section" open>
-                    <summary class="pr-section-summary">
-                      <span class="pr-chevron" aria-hidden="true">▾</span>
-                      <span>Export Background</span>
-                    </summary>
-                    <div class="pr-section-body">
-                      <div id="karaoke-bg-wheel"></div>
-                      <div class="pr-prop-row">
-                        <label class="pr-prop-label" for="karaoke-fps">Frame rate</label>
-                        <select id="karaoke-fps" class="pr-select">
-                          <option value="30">30 FPS</option>
-                          <option value="60">60 FPS</option>
-                        </select>
+                    <!-- Shadow -->
+                    <div class="pr-appear-group">
+                      <div class="pr-appear-title">Shadow</div>
+                      <div class="pr-appear-inline">
+                        <input id="karaoke-shadow-enabled" class="pr-check" type="checkbox" checked aria-label="Enable shadow">
+                        <button id="karaoke-shadow-color" class="pr-swatch" type="button" aria-label="Shadow color"></button>
                       </div>
-                      <div id="karaoke-audio-row" class="pr-prop-row">
-                        <label class="karaoke-checkbox"><input id="karaoke-include-audio" class="pr-check" type="checkbox"><span>Include source audio in MP4</span></label>
+                      <div id="karaoke-shadow-controls" class="pr-bg-sliders">
+                        <div class="pr-icon-slider">
+                          <span class="pr-mini-icon pr-checker-icon" title="Shadow opacity" aria-hidden="true"></span>
+                          <input id="karaoke-shadow-opacity" class="pr-slider" type="range" min="0" max="100" step="1" value="60" aria-label="Shadow opacity">
+                          <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                            <input id="karaoke-shadow-opacity-value" class="pr-num" type="number" min="0" max="100" step="1" value="60" aria-label="Shadow opacity percent">
+                            <span class="pr-unit">%</span>
+                          </label>
+                        </div>
+                        <div class="pr-icon-slider">
+                          <span class="pr-mini-label" title="Shadow distance">Dist</span>
+                          <input id="karaoke-shadow-depth" class="pr-slider" type="range" min="0" max="10" step="1" value="3" aria-label="Shadow distance">
+                          <label class="pr-num-wrap" title="Click to type or drag horizontally to scrub">
+                            <input id="karaoke-shadow-depth-value" class="pr-num" type="number" min="0" max="10" step="1" value="3" aria-label="Shadow distance pixels">
+                            <span class="pr-unit">px</span>
+                          </label>
+                        </div>
                       </div>
                     </div>
-                  </details>
-                </div>
+                  </div>
+                </details>
               </div>
+            </div>
+            <div id="karaoke-color-picker" class="pr-color-picker" popover="auto" role="dialog" aria-label="Caption color picker">
+              <div id="karaoke-color-wheel"></div>
             </div>
             <div class="karaoke-export-footer">
               <div id="karaoke-export-progress-wrap" class="karaoke-export-progress-wrap" hidden>

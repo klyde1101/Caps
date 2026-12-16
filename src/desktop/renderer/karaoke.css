@@ -52,9 +52,14 @@
   flex-direction: column;
   gap: var(--s-4);
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: var(--s-3) var(--s-1) var(--s-2) 0;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+.karaoke-studio > * {
+  flex: none;
 }
 
 .karaoke-backdrop-toggle {
@@ -166,7 +171,7 @@
   font-weight: 600;
   line-height: 1.25;
   color: var(--text);
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .karaoke-template-meta small {
@@ -683,20 +688,13 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
-  align-items: start;
-}
-
-.pr-col {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
+  align-items: stretch;
 }
 
 @container review-panel (min-width: 720px) {
   .pr-inspector-columns {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px;
+    gap: 14px;
   }
 }
 
@@ -705,10 +703,6 @@
   border-radius: var(--r-panel);
   background: var(--pr-surface);
   overflow: visible;
-}
-
-.pr-section-templates {
-  overflow: hidden;
 }
 
 .pr-section-summary {
@@ -760,6 +754,42 @@
   gap: 8px;
 }
 
+.pr-template-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pr-template-form input {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.karaoke-animation-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@container review-panel (min-width: 410px) {
+  .karaoke-animation-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@container review-panel (min-width: 660px) {
+  .karaoke-animation-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+.karaoke-animation-sample {
+  display: block;
+  width: min(100%, 144px);
+  height: auto;
+}
+
 .pr-section-body {
   display: flex;
   flex-direction: column;
@@ -769,7 +799,7 @@
 
 .pr-row-grid {
   display: grid;
-  grid-template-columns: 120px minmax(0, 280px) auto;
+  grid-template-columns: 104px minmax(0, 1fr) 72px;
   align-items: center;
   gap: 10px;
 }
@@ -777,7 +807,18 @@
 .pr-row-grid .pr-select,
 .pr-row-grid .pr-slider {
   width: 100%;
-  max-width: 280px;
+}
+
+.pr-row-grid > .pr-font-dropdown,
+.pr-row-grid > .pr-toolbar-row,
+.pr-row-grid > .pr-xy-pair {
+  grid-column: 2 / -1;
+}
+
+.pr-row-grid > .pr-font-dropdown ~ span:empty,
+.pr-row-grid > .pr-toolbar-row ~ span:empty,
+.pr-row-grid > .pr-xy-pair ~ span:empty {
+  display: none;
 }
 
 .pr-prop-row {
@@ -791,7 +832,6 @@
 .pr-font-dropdown {
   position: relative;
   width: 100%;
-  max-width: 280px;
 }
 
 .pr-font-trigger {
@@ -912,6 +952,7 @@
 .pr-num-wrap {
   display: inline-flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 3px;
   flex: none;
 }
@@ -1133,11 +1174,21 @@ input[type="number"].pr-num.is-scrubbing {
   transform: scale(1.12);
 }
 
-.pr-metric-row,
-.pr-icon-slider {
+.pr-metric-row {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.pr-icon-slider {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 72px;
+  align-items: center;
+  gap: 8px;
+}
+
+.pr-appear-inline .pr-num-wrap {
+  min-width: 72px;
 }
 
 .pr-metric-icon {
@@ -1199,29 +1250,44 @@ input[type="number"].pr-num.is-scrubbing {
   gap: 7px;
   font-size: 12px;
   color: var(--ink-muted);
-  cursor: pointer;
 }
 
 .pr-swatch {
-  -webkit-appearance: none;
-  appearance: none;
   width: 40px;
   height: 22px;
   padding: 0;
   border: 1px solid var(--line-strong);
   border-radius: 4px;
-  background: transparent;
+  background: var(--swatch-color, var(--surface-sunken));
   cursor: pointer;
   flex: none;
 }
 
-.pr-swatch::-webkit-color-swatch-wrapper {
-  padding: 0;
+.pr-swatch:hover:not(:disabled) {
+  background: var(--swatch-color, var(--surface-sunken));
+  border-color: var(--ink);
 }
 
-.pr-swatch::-webkit-color-swatch {
-  border: 0;
-  border-radius: 3px;
+.pr-color-picker {
+  position: fixed;
+  position-area: bottom span-right;
+  position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  inset: auto;
+  margin: 4px 0;
+  box-sizing: border-box;
+  width: min(266px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  padding: 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-panel);
+  background: var(--bg-elevated);
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 45%);
+  overflow: auto;
+}
+
+.pr-color-picker:not(.has-presets) .color-wheel-presets {
+  display: none;
 }
 
 .pr-check {

@@ -185,7 +185,7 @@ test('Custom Caption inspector exposes Premiere-style editable number inputs for
   assert.doesNotMatch(html, />VA<\/span>/);
   assert.match(karaokeCss, /\.karaoke-template-grid\s*\{[^}]*repeat\(auto-fill,\s*minmax\(168px,\s*1fr\)\)/s);
   assert.match(karaokeCss, /repeat\(7,\s*minmax\(0,\s*1fr\)\)/);
-  assert.match(karaokeCss, /\.pr-row-grid\s*\{[^}]*grid-template-columns:\s*120px\s+minmax\(0,\s*280px\)\s+auto/s);
+  assert.match(karaokeCss, /\.pr-row-grid\s*\{[^}]*grid-template-columns:\s*104px\s+minmax\(0,\s*1fr\)\s+72px/s);
   assert.match(karaokeCss, /input\[type="number"\]\.pr-num\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
   assert.match(reviewCss, /#player-duration\s*\{[^}]*font-variant-numeric:\s*tabular-nums/s);
   assert.match(studioJs, /buildTemplateSampleElement\(selected\s*\?\s*\{\s*\.\.\.tpl,\s*\.\.\.style\s*\}\s*:\s*tpl\)/);

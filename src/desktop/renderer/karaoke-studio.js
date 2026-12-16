@@ -11,7 +11,7 @@ import {
 } from '../../karaoke/templates.js';
 import { createKaraokePreviewController, measureCueWordMetrics } from './karaoke-preview.js';
 import { mountColorWheel } from './color-wheel.js';
-import { animationLabel, buildTemplateSampleElement } from './template-preview.js';
+import { animationLabel, buildTemplateSampleElement, mountAnimationSample } from './template-preview.js';
 
 export function mountKaraokeStudio({
   video,
@@ -28,7 +28,11 @@ export function mountKaraokeStudio({
   const captionsPane = $('#review-captions-pane');
   const karaokePane = $('#review-karaoke-pane');
   const templateGrid = $('#karaoke-template-grid');
-  const animationSelect = $('#karaoke-animation');
+  const savedTemplateGrid = $('#karaoke-saved-templates');
+  const saveTemplateForm = $('#karaoke-save-template');
+  const saveTemplateButton = $('#karaoke-save-template-button');
+  const templateNameInput = $('#karaoke-template-name');
+  const animationGrid = $('#karaoke-animation-grid');
   const fontDropdown = $('#karaoke-font-dropdown');
   const fontTrigger = $('#karaoke-font-trigger');
   const fontCurrentLabel = $('#karaoke-font-current');
@@ -87,7 +91,8 @@ export function mountKaraokeStudio({
   const shadowDepthValue = $('#karaoke-shadow-depth-value');
   const shadowOpacityInput = $('#karaoke-shadow-opacity');
   const shadowOpacityValue = $('#karaoke-shadow-opacity-value');
-  const bgWheelContainer = $('#karaoke-bg-wheel');
+  const colorPicker = $('#karaoke-color-picker');
+  const exportBgColor = $('#karaoke-export-bg-color');
   const fpsSelect = $('#karaoke-fps');
   const includeAudioInput = $('#karaoke-include-audio');
   const includeAudioRow = $('#karaoke-audio-row');
@@ -127,15 +132,6 @@ export function mountKaraokeStudio({
   let lastNonZeroShadow = 3;
   let persistTimer;
   let availableFonts = [...KARAOKE_FONTS];
-
-  // Populate animation select once
-  animationSelect.replaceChildren();
-  for (const anim of KARAOKE_ANIMATIONS) {
-    const option = document.createElement('option');
-    option.value = anim.id;
-    option.textContent = anim.label;
-    animationSelect.append(option);
-  }
 
   function setFontMenuOpen(open) {
     if (!fontMenu || !fontTrigger) return;
@@ -231,48 +227,139 @@ export function mountKaraokeStudio({
     renderFontOptions(fontSearchInput.value);
   });
 
-  // Render template cards
-  templateGrid.replaceChildren();
-  for (const tpl of KARAOKE_TEMPLATES) {
+  function applyTemplate(nextStyle) {
+    style = nextStyle;
+    syncControlsFromStyle();
+    pushStyleUpdate();
+  }
+
+  function buildTemplateCard(tpl, apply, { sample, showAnimation = true } = {}) {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'karaoke-template-card';
-    card.dataset.templateId = tpl.id;
     card.setAttribute('aria-pressed', 'false');
 
     const stage = document.createElement('span');
     stage.className = 'karaoke-template-stage';
-    const previewLine = buildTemplateSampleElement(tpl);
-    stage.append(previewLine);
+    stage.append(sample ?? buildTemplateSampleElement(tpl));
 
     const meta = document.createElement('span');
     meta.className = 'karaoke-template-meta';
     const nameEl = document.createElement('strong');
     nameEl.textContent = tpl.name;
-    const badge = document.createElement('small');
-    badge.textContent = animationLabel(tpl.animation);
-    meta.append(nameEl, badge);
+    meta.append(nameEl);
+    if (showAnimation) {
+      const badge = document.createElement('small');
+      badge.textContent = animationLabel(tpl.animation);
+      meta.append(badge);
+    }
 
     card.append(stage, meta);
-    card.addEventListener('click', () => {
-      style = styleFromTemplate(tpl.id, {
-        backgroundColor: style.backgroundColor,
-        fps: style.fps,
-        includeAudio: style.includeAudio
-      });
-      syncControlsFromStyle();
-      pushStyleUpdate();
-    });
+    card.addEventListener('click', apply);
+    return card;
+  }
+
+  templateGrid.replaceChildren();
+  for (const tpl of KARAOKE_TEMPLATES) {
+    const card = buildTemplateCard(tpl, () => applyTemplate(styleFromTemplate(tpl.id, {
+      backgroundColor: style.backgroundColor,
+      fps: style.fps,
+      includeAudio: style.includeAudio
+    })));
+    card.dataset.templateId = tpl.id;
     templateGrid.append(card);
   }
 
-  // Mount full HSV Color Wheel for background selection
-  const bgWheel = mountColorWheel(bgWheelContainer, {
-    value: style.backgroundColor,
-    size: 132,
-    onChange: (hex) => {
-      style = normalizeKaraokeStyle({ ...style, backgroundColor: hex });
-      pushStyleUpdate();
+  const animationCards = new Map();
+  for (const { id, label, description } of KARAOKE_ANIMATIONS) {
+    const sample = document.createElement('canvas');
+    sample.className = 'karaoke-animation-sample';
+    sample.width = 300;
+    sample.height = 100;
+    sample.setAttribute('aria-hidden', 'true');
+    const card = buildTemplateCard({ name: label }, () => updateStyle({ animation: id }), {
+      sample, showAnimation: false
+    });
+    card.dataset.animation = id;
+    card.setAttribute('aria-description', description);
+    card.title = description;
+    const setPopScale = mountAnimationSample(card, sample, id);
+    animationCards.set(id, { card, setPopScale });
+    animationGrid.append(card);
+  }
+
+  const templateById = new Map(KARAOKE_TEMPLATES.map((tpl) => [tpl.id, tpl]));
+  const savedCards = new Map();
+
+  function addSavedTemplate({ name, style: savedStyle }) {
+    if (savedCards.has(name)) return;
+    const template = { ...templateById.get(savedStyle.templateId), ...savedStyle, name };
+    const card = buildTemplateCard(template, () => applyTemplate(savedStyle));
+    savedCards.set(name, { card, styleKey: JSON.stringify(savedStyle) });
+    savedTemplateGrid.append(card);
+    savedTemplateGrid.hidden = false;
+  }
+
+  templateNameInput?.addEventListener('input', () => templateNameInput.setCustomValidity(''));
+  saveTemplateForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (saveTemplateButton.disabled) return;
+    const name = templateNameInput.value.trim();
+    if (!name) {
+      templateNameInput.setCustomValidity('Enter a template name.');
+      templateNameInput.reportValidity();
+      return;
+    }
+
+    saveTemplateButton.disabled = true;
+    try {
+      const savedTemplate = await window.caps.saveKaraokeTemplate({ name, style });
+      addSavedTemplate(savedTemplate);
+      if (templateNameInput.value.trim() === name) templateNameInput.value = '';
+      syncControlsFromStyle();
+      onToast(`Saved template ${name}`);
+    } catch (error) {
+      onToast(error?.code === 'DUPLICATE_TEMPLATE' ? error.message : 'Could not save the template.');
+    } finally {
+      saveTemplateButton.disabled = false;
+    }
+  });
+
+  const colorControls = [
+    ['baseColor', baseColorInput], ['highlightColor', highlightColorInput], ['boxColor', boxColorInput],
+    ['outlineColor', outlineColorInput], ['textBgColor', textBgColorInput], ['shadowColor', shadowColorInput],
+    ['backgroundColor', exportBgColor]
+  ];
+  let activeColor;
+  const colorWheel = mountColorWheel($('#karaoke-color-wheel'), {
+    size: 122,
+    onChange: (hex) => updateStyle({ [activeColor]: hex })
+  });
+
+  for (const [key, swatch] of colorControls) {
+    swatch.setAttribute('aria-haspopup', 'dialog');
+    swatch.setAttribute('aria-controls', 'karaoke-color-picker');
+    swatch.setAttribute('aria-expanded', 'false');
+    swatch.addEventListener('click', () => {
+      const wasOpen = colorPicker.matches(':popover-open');
+      if (wasOpen) colorPicker.hidePopover();
+      if (wasOpen && activeColor === key) return;
+
+      activeColor = key;
+      colorPicker.classList.toggle('has-presets', key === 'backgroundColor');
+      colorPicker.setAttribute('aria-label', swatch.getAttribute('aria-label'));
+      colorWheel.setValue(style[key]);
+      colorPicker.showPopover({ source: swatch });
+      const hexInput = colorPicker.querySelector('.color-wheel-hex');
+      hexInput.focus({ preventScroll: true });
+      hexInput.select();
+    });
+  }
+
+  colorPicker.addEventListener('toggle', () => {
+    const open = colorPicker.matches(':popover-open');
+    for (const [key, swatch] of colorControls) {
+      swatch.setAttribute('aria-expanded', String(open && key === activeColor));
     }
   });
 
@@ -286,12 +373,17 @@ export function mountKaraokeStudio({
     return currentResult ? cuesFor(timeline, currentResult.previewToken) : [];
   }
 
-  const templateById = new Map(KARAOKE_TEMPLATES.map((tpl) => [tpl.id, tpl]));
-
   function syncControlsFromStyle() {
+    const currentStyleKey = JSON.stringify(style);
+    let savedSelected = false;
+    for (const { card, styleKey } of savedCards.values()) {
+      const selected = currentStyleKey === styleKey;
+      card.setAttribute('aria-pressed', String(selected));
+      savedSelected ||= selected;
+    }
     for (const card of templateGrid.querySelectorAll('.karaoke-template-card')) {
       const tpl = templateById.get(card.dataset.templateId);
-      const selected = card.dataset.templateId === style.templateId;
+      const selected = !savedSelected && card.dataset.templateId === style.templateId;
       const wasSelected = card.getAttribute('aria-pressed') === 'true';
       card.setAttribute('aria-pressed', String(selected));
       // Keep the active template thumbnail synced with the exact live style token object
@@ -301,7 +393,10 @@ export function mountKaraokeStudio({
         stage.replaceChildren(buildTemplateSampleElement(selected ? { ...tpl, ...style } : tpl));
       }
     }
-    animationSelect.value = style.animation;
+    for (const [id, { card }] of animationCards) {
+      card.setAttribute('aria-pressed', String(id === style.animation));
+    }
+    animationCards.get('pop-bounce')?.setPopScale(style.popScale);
     if (![...fontSelect.options].some((opt) => opt.value === style.fontFamily)) {
       renderFontOptions(fontSearchInput?.value ?? '');
     }
@@ -340,9 +435,10 @@ export function mountKaraokeStudio({
     }
     setNumField(positionXInput, style.positionX);
     setNumField(positionYInput, style.positionY);
-    baseColorInput.value = style.baseColor;
-    highlightColorInput.value = style.highlightColor;
-    boxColorInput.value = style.boxColor;
+    for (const [key, swatch] of colorControls) {
+      swatch.style.setProperty('--swatch-color', style[key]);
+    }
+    if (activeColor) colorWheel.setValue(style[activeColor]);
     if (boxColorRow) boxColorRow.hidden = style.animation !== 'highlight-box';
     if (boxOpacityInput) { boxOpacityInput.value = String(style.boxOpacity); setNumField(boxOpacityValue, style.boxOpacity); }
     if (boxPadXInput) { boxPadXInput.value = String(style.boxPaddingX); setNumField(boxPadXValue, style.boxPaddingX); }
@@ -354,13 +450,11 @@ export function mountKaraokeStudio({
     if (popScaleInput) { popScaleInput.value = String(style.popScale); setNumField(popScaleValue, style.popScale); }
     if (style.outlineWidth > 0) lastNonZeroStroke = style.outlineWidth;
     if (strokeEnabledInput) strokeEnabledInput.checked = style.outlineWidth > 0;
-    outlineColorInput.value = style.outlineColor;
     outlineWidthInput.value = String(style.outlineWidth);
     setNumField(outlineWidthValue, style.outlineWidth);
     if (textBgEnabledInput) {
       textBgEnabledInput.checked = Boolean(style.textBgEnabled);
       if (textBgControls) textBgControls.hidden = !style.textBgEnabled;
-      textBgColorInput.value = style.textBgColor;
       textBgOpacityInput.value = String(style.textBgOpacity);
       setNumField(textBgOpacityValue, style.textBgOpacity);
       textBgPaddingInput.value = String(style.textBgPadding);
@@ -371,14 +465,12 @@ export function mountKaraokeStudio({
     if (style.shadowDepth > 0) lastNonZeroShadow = style.shadowDepth;
     if (shadowEnabledInput) shadowEnabledInput.checked = style.shadowDepth > 0;
     if (shadowControls) shadowControls.hidden = style.shadowDepth <= 0;
-    if (shadowColorInput) shadowColorInput.value = style.shadowColor;
     shadowDepthInput.value = String(style.shadowDepth);
     setNumField(shadowDepthValue, style.shadowDepth);
     if (shadowOpacityInput) {
       shadowOpacityInput.value = String(style.shadowOpacity);
       setNumField(shadowOpacityValue, style.shadowOpacity);
     }
-    bgWheel.setValue(style.backgroundColor);
     fpsSelect.value = String(style.fps);
     includeAudioInput.checked = Boolean(style.includeAudio);
     if (includeAudioRow) {
@@ -449,6 +541,7 @@ export function mountKaraokeStudio({
 
   function setTab(tab) {
     const isKaraoke = tab === 'karaoke';
+    if (!isKaraoke && colorPicker.matches(':popover-open')) colorPicker.hidePopover();
     tabCaptions.setAttribute('aria-selected', String(!isKaraoke));
     tabKaraoke.setAttribute('aria-selected', String(isKaraoke));
     captionsPane.hidden = isKaraoke;
@@ -575,7 +668,6 @@ export function mountKaraokeStudio({
     });
   };
 
-  bindStyleInput(animationSelect, 'change', () => ({ animation: animationSelect.value }));
   bindStyleInput(fontSelect, 'change', () => ({ fontFamily: fontSelect.value }));
   boldBtn?.addEventListener('click', () => updateStyle({ bold: !style.bold }));
   italicBtn?.addEventListener('click', () => updateStyle({ italic: !style.italic }));
@@ -588,9 +680,6 @@ export function mountKaraokeStudio({
   });
   bindStyleInput(fontSizeInput, 'input', () => ({ fontSize: Number(fontSizeInput.value) }));
   bindStyleInput(letterSpacingInput, 'input', () => ({ letterSpacing: Number(letterSpacingInput.value) }));
-  bindStyleInput(baseColorInput, 'input', () => ({ baseColor: baseColorInput.value }));
-  bindStyleInput(highlightColorInput, 'input', () => ({ highlightColor: highlightColorInput.value }));
-  bindStyleInput(boxColorInput, 'input', () => ({ boxColor: boxColorInput.value }));
   bindStyleInput(boxOpacityInput, 'input', () => ({ boxOpacity: Number(boxOpacityInput.value) }));
   bindStyleInput(boxPadXInput, 'input', () => ({ boxPaddingX: Number(boxPadXInput.value) }));
   bindStyleInput(boxPadYInput, 'input', () => ({ boxPaddingY: Number(boxPadYInput.value) }));
@@ -598,20 +687,17 @@ export function mountKaraokeStudio({
   bindStyleInput(boxOffsetXInput, 'input', () => ({ boxOffsetX: Number(boxOffsetXInput.value) }));
   bindStyleInput(boxOffsetYInput, 'input', () => ({ boxOffsetY: Number(boxOffsetYInput.value) }));
   bindStyleInput(popScaleInput, 'input', () => ({ popScale: Number(popScaleInput.value) }));
-  bindStyleInput(outlineColorInput, 'input', () => ({ outlineColor: outlineColorInput.value }));
   bindStyleInput(strokeEnabledInput, 'change', () => ({
     outlineWidth: strokeEnabledInput.checked ? Math.max(1, lastNonZeroStroke) : 0
   }));
   bindStyleInput(outlineWidthInput, 'input', () => ({ outlineWidth: Number(outlineWidthInput.value) }));
   bindStyleInput(textBgEnabledInput, 'change', () => ({ textBgEnabled: textBgEnabledInput.checked }));
-  bindStyleInput(textBgColorInput, 'input', () => ({ textBgColor: textBgColorInput.value }));
   bindStyleInput(textBgOpacityInput, 'input', () => ({ textBgOpacity: Number(textBgOpacityInput.value) }));
   bindStyleInput(textBgPaddingInput, 'input', () => ({ textBgPadding: Number(textBgPaddingInput.value) }));
   bindStyleInput(textBgRadiusInput, 'input', () => ({ textBgRadius: Number(textBgRadiusInput.value) }));
   bindStyleInput(shadowEnabledInput, 'change', () => ({
     shadowDepth: shadowEnabledInput.checked ? Math.max(1, lastNonZeroShadow) : 0
   }));
-  bindStyleInput(shadowColorInput, 'input', () => ({ shadowColor: shadowColorInput.value }));
   bindStyleInput(shadowDepthInput, 'input', () => ({ shadowDepth: Number(shadowDepthInput.value) }));
   bindStyleInput(shadowOpacityInput, 'input', () => ({ shadowOpacity: Number(shadowOpacityInput.value) }));
   bindStyleInput(fpsSelect, 'change', () => ({ fps: Number(fpsSelect.value) }));
@@ -732,6 +818,10 @@ export function mountKaraokeStudio({
 
   syncControlsFromStyle();
   updateExportUi();
+  window.caps.listKaraokeTemplates?.().then((templates) => {
+    templates.forEach(addSavedTemplate);
+    syncControlsFromStyle();
+  }).catch(() => onToast('Could not load saved templates.'));
 
   return {
     async open(result, nextStyle = style) {

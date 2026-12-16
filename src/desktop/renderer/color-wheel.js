@@ -3,6 +3,45 @@
 
 import { KARAOKE_BACKGROUNDS, isValidHexColor } from '../../karaoke/templates.js';
 
+function mountHexInput(input, onChange) {
+  let currentHex = '';
+  function setValue(hex) {
+    currentHex = hex;
+    input.value = hex.slice(1);
+  }
+  function applyValue() {
+    const raw = input.value;
+    const code = raw.trimStart().replace(/^#/, '');
+    const clean = code.trimEnd().toUpperCase();
+    if (raw !== clean) {
+      const removed = raw.length - code.length;
+      const start = Math.max(0, input.selectionStart - removed);
+      const end = Math.max(0, input.selectionEnd - removed);
+      input.value = clean;
+      input.setSelectionRange(start, end);
+    }
+    const hex = `#${clean}`;
+    if (isValidHexColor(hex) && hex !== currentHex) {
+      currentHex = hex;
+      onChange(hex);
+    }
+  }
+
+  input.maxLength = 6;
+  input.spellcheck = false;
+  input.autocomplete = 'off';
+  input.addEventListener('input', applyValue);
+  input.addEventListener('paste', (event) => {
+    const pasted = event.clipboardData?.getData('text/plain').trim().replace(/^#/, '');
+    if (!isValidHexColor(`#${pasted}`)) return;
+    event.preventDefault();
+    input.value = pasted;
+    applyValue();
+  });
+  input.addEventListener('blur', () => setValue(currentHex));
+  return setValue;
+}
+
 export function hexToRgb(hex) {
   const clean = String(hex ?? '#00FF00').trim().replace(/^#/, '');
   return {
@@ -91,10 +130,12 @@ export function mountColorWheel(container, {
   const hexInput = document.createElement('input');
   hexInput.type = 'text';
   hexInput.className = 'color-wheel-hex';
-  hexInput.maxLength = 7;
-  hexInput.spellcheck = false;
   hexInput.setAttribute('aria-label', 'Hex color code');
-  previewRow.append(swatch, hexInput);
+  const hexLabel = document.createElement('span');
+  hexLabel.textContent = 'Hex';
+  hexLabel.setAttribute('aria-hidden', 'true');
+  previewRow.append(hexLabel, hexInput, swatch);
+  const setHexInput = mountHexInput(hexInput, (hex) => setFromHex(hex, true));
 
   const brightField = document.createElement('label');
   brightField.className = 'color-wheel-brightness';
@@ -131,9 +172,9 @@ export function mountColorWheel(container, {
     presetWrap.append(chip);
   }
 
-  sideCol.append(previewRow, brightField, presetWrap);
+  sideCol.append(brightField, presetWrap);
   topRow.append(canvas, sideCol);
-  container.append(topRow);
+  container.append(previewRow, topRow);
 
   const ctx = canvas.getContext('2d');
   // Pre-render the hue/saturation disc onto an offscreen canvas for fast redraws.
@@ -199,7 +240,7 @@ export function mountColorWheel(container, {
 
   function syncUi() {
     swatch.style.backgroundColor = currentHex;
-    if (document.activeElement !== hexInput) hexInput.value = currentHex;
+    setHexInput(currentHex);
     const vPct = Math.round(hsv.v * 100);
     brightSlider.value = String(vPct);
     brightVal.textContent = `${vPct}%`;
@@ -221,7 +262,9 @@ export function mountColorWheel(container, {
 
   function setFromHex(hex, notify) {
     if (!isValidHexColor(hex)) return;
-    currentHex = hex.trim().toUpperCase();
+    const next = hex.trim().toUpperCase();
+    if (next === currentHex) return;
+    currentHex = next;
     const { r, g, b } = hexToRgb(currentHex);
     hsv = rgbToHsv(r, g, b);
     syncUi();
@@ -260,17 +303,6 @@ export function mountColorWheel(container, {
   brightSlider.addEventListener('input', () => {
     hsv = { ...hsv, v: Number(brightSlider.value) / 100 };
     commitFromHsv(true);
-  });
-
-  hexInput.addEventListener('input', () => {
-    const raw = hexInput.value.trim();
-    const candidate = raw.startsWith('#') ? raw : `#${raw}`;
-    if (isValidHexColor(candidate)) {
-      setFromHex(candidate, true);
-    }
-  });
-  hexInput.addEventListener('blur', () => {
-    hexInput.value = currentHex;
   });
 
   syncUi();

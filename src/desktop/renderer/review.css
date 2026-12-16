@@ -147,7 +147,7 @@ body:not(.karaoke-active) #completed-view .editor-workspace:has(.playback-panel.
   width: var(--player-panel-width, auto);
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: var(--s-2);
 }
 
@@ -951,5 +951,12 @@ tr.cue-selected .caption-text,
   .editor-workspace {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(260px, 42%) minmax(0, 1fr);
+  }
+}
+
+@media (660px <= width <= 920px) and (max-height: 700px) {
+  body.karaoke-active .editor-workspace {
+    grid-template-columns: var(--player-panel-width, 240px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
   }
 }

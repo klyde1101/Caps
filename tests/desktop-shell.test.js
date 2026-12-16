@@ -11,7 +11,7 @@ import { cancelledError } from '../src/errors.js';
 import { inspectLocalModel } from '../src/whisperx-runner.js';
 import { JobController } from '../src/desktop/job-controller.js';
 import { resolveDesktopRuntimeRequest } from '../src/desktop/runtime-request.js';
-import { createSettingsStore, DEFAULT_SETTINGS } from '../src/desktop/settings-store.js';
+import { createKaraokeTemplateStore, createSettingsStore, DEFAULT_SETTINGS } from '../src/desktop/settings-store.js';
 import { createSplashWindowOptions, createWindowOptions, SECURITY_WEB_PREFERENCES, SPLASH_SIZE, WINDOW_SIZE } from '../src/desktop/window-config.js';
 
 const projectRoot = fileURLToPath(new URL('..', import.meta.url));
@@ -34,6 +34,25 @@ test('desktop job requests reject malformed and unsupported input', () => {
 
 test('desktop main entry parses before packaging', () => {
   assert.doesNotThrow(() => execFileSync(process.execPath, ['--check', join(projectRoot, 'src', 'desktop', 'main.js')], { stdio: 'pipe' }));
+});
+
+test('caption templates retain styles across store instances and concurrent saves', async () => {
+  await withTempDirectory(async directory => {
+    const store = createKaraokeTemplateStore(directory);
+    assert.deepEqual(await store.read(), []);
+    const [first, second] = await Promise.all([
+      store.save({ name: ' Interview ', style: { textBgEnabled: true, textBgPadding: 31, positionX: 36 } }),
+      store.save({ name: 'Intro', style: { animation: 'highlight-box', boxColor: '#6C3ADE', fps: 60 } })
+    ]);
+    assert.equal(first.name, 'Interview');
+    assert.equal(first.style.textBgPadding, 31);
+    assert.equal(second.style.fps, 60);
+
+    const reopened = createKaraokeTemplateStore(directory);
+    await assert.rejects(reopened.save({ name: 'interview', style: {} }), { code: 'DUPLICATE_TEMPLATE' });
+    await assert.rejects(reopened.save({ name: 'Invalid', style: { textBgColor: 'red' } }), { code: 'INVALID_REQUEST' });
+    assert.deepEqual(await reopened.read(), [first, second]);
+  });
 });
 
 test('desktop IPC accepts only the exact renderer window and main frame', async () => {

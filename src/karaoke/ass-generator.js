@@ -3,6 +3,7 @@
 
 import { ensureCueWords } from '../captions/word-timing.js';
 import { estimatedTextWidth } from '../captions/layout.js';
+import { captionBox } from './caption-box.js';
 import { karaokeResolution, normalizeKaraokeStyle } from './templates.js';
 
 export function hexToAssColor(hex, alpha = 0) {
@@ -91,7 +92,7 @@ function computeLineGeometry(words, style, posX, cueMetrics, frameWidth = 1080) 
   const metrics = cueMetrics && Array.isArray(cueMetrics.widths) && cueMetrics.widths.length === words.length
     ? cueMetrics
     : fallbackWordWidths(words, style);
-  const rawSpaceW = metrics.spaceWidth || style.fontSize * 0.28;
+  const rawSpaceW = metrics.spaceWidth ?? style.fontSize * 0.28;
   const rawTotalWidth = metrics.widths.reduce((sum, w) => sum + w, 0) + rawSpaceW * Math.max(0, words.length - 1);
   const maxSafeWidth = frameWidth * 0.88;
   const fitScale = rawTotalWidth > maxSafeWidth ? maxSafeWidth / rawTotalWidth : 1;
@@ -112,31 +113,21 @@ function computeLineGeometry(words, style, posX, cueMetrics, frameWidth = 1080) 
     wordOffsets.push({ x: cursorX, w });
     cursorX += w + spaceW;
   }
-  return { startX, totalWidth, wordOffsets, fitScale: scale, scalePct };
+  return { wordOffsets, metrics, fitScale: scale, scalePct };
 }
 
 function fitScaleTag(scalePct) {
   return scalePct < 100 ? `\\fscx${scalePct}\\fscy${scalePct}` : '';
 }
 
-function buildTextBackgroundEvent(cue, words, style, posX, posY, cueMetrics, frameWidth) {
+function buildTextBackgroundEvent(cue, style, posY, geometry) {
   if (!style.textBgEnabled || style.textBgOpacity <= 0) return [];
-  const { startX, totalWidth, fitScale } = computeLineGeometry(words, style, posX, cueMetrics, frameWidth);
-  const padX = style.textBgPadding * fitScale;
-  const padY = style.textBgPadding * 0.72 * fitScale;
-  const glyphH = (Number.isFinite(cueMetrics?.glyphHeight) && cueMetrics.glyphHeight > 0
-    ? cueMetrics.glyphHeight
-    : style.fontSize * 0.78) * fitScale;
-  const opticalCenterY = (Number.isFinite(cueMetrics?.opticalOffsetY)
-    ? cueMetrics.opticalOffsetY
-    : -style.fontSize * 0.05) * fitScale;
-  const boxW = Math.round(totalWidth + padX * 2);
-  const boxH = Math.round(glyphH + padY * 2);
-  const boxX = Math.round(startX - padX);
-  const boxY = Math.round(posY + opticalCenterY - boxH / 2);
+  const box = captionBox(geometry.wordOffsets, geometry.metrics, style, geometry.fitScale);
+  const boxX = Math.round(box.x);
+  const boxY = Math.round(posY + box.y);
   const bgAss = hexToAssOverrideColor(style.textBgColor);
   const bgAlpha = opacityToAssAlphaTag(style.textBgOpacity);
-  const path = roundedRectAssPath(boxW, boxH, Math.round(style.textBgRadius * fitScale));
+  const path = roundedRectAssPath(box.width, box.height, box.radius);
   return [
     `Dialogue: 0,${msToAssTime(cue.start)},${msToAssTime(cue.end)},KaraokeBox,,0,0,0,,{\\an7\\pos(${boxX},${boxY})\\bord0\\shad0\\1c${bgAss}\\1a${bgAlpha}\\p1}${path}{\\p0}`
   ];
@@ -220,35 +211,21 @@ function buildWordRevealEvents(cue, words, style, posX, posY, an, scalePct = 100
   });
 }
 
-function buildHighlightBoxEvents(cue, words, style, posX, posY, an, cueMetrics, frameWidth) {
+function buildHighlightBoxEvents(cue, words, style, posX, posY, textY, an, geometry) {
   const baseAss = hexToAssOverrideColor(style.baseColor);
   const hiAss = hexToAssOverrideColor(style.highlightColor);
   const boxAss = hexToAssOverrideColor(style.boxColor);
-  const boxAlpha = opacityToAssAlphaTag(style.boxOpacity ?? 100);
+  const boxAlpha = opacityToAssAlphaTag(style.boxOpacity);
   const slices = buildWordSlices(cue, words);
-  const { wordOffsets, fitScale, scalePct } = computeLineGeometry(words, style, posX, cueMetrics, frameWidth);
-
-  const padX = (style.boxPaddingX ?? Math.round(style.fontSize * 0.24)) * fitScale;
-  const padY = (style.boxPaddingY ?? Math.round(style.fontSize * 0.16)) * fitScale;
-  const glyphH = (Number.isFinite(cueMetrics?.glyphHeight) && cueMetrics.glyphHeight > 0
-    ? cueMetrics.glyphHeight
-    : style.fontSize * 0.78) * fitScale;
-  const opticalCenterY = (Number.isFinite(cueMetrics?.opticalOffsetY)
-    ? cueMetrics.opticalOffsetY
-    : -Math.round(style.fontSize * 0.05)) * fitScale;
-  const pillH = Math.round(glyphH + padY * 2);
-  const pillRadius = Math.round((style.boxRadius ?? Math.round(style.fontSize * 0.24)) * fitScale);
-  const offsetX = (style.boxOffsetX ?? 0) * fitScale;
-  const offsetY = (style.boxOffsetY ?? 0) * fitScale;
+  const { wordOffsets, metrics, fitScale, scalePct } = geometry;
 
   const events = [];
   for (const { activeIndex, start, end } of slices) {
-    if ((style.boxOpacity ?? 100) > 0) {
-      const activeBox = wordOffsets[activeIndex];
-      const pillW = Math.round(activeBox.w + padX * 2);
-      const pillX = Math.round(activeBox.x - padX + offsetX);
-      const pillY = Math.round(posY + opticalCenterY - pillH / 2 + offsetY);
-      const vectorPath = roundedRectAssPath(pillW, pillH, pillRadius);
+    if (style.boxOpacity > 0) {
+      const box = captionBox(wordOffsets, metrics, style, fitScale, activeIndex);
+      const pillX = Math.round(box.x);
+      const pillY = Math.round(posY + box.y);
+      const vectorPath = roundedRectAssPath(box.width, box.height, box.radius);
       events.push(
         `Dialogue: 1,${msToAssTime(start)},${msToAssTime(end)},KaraokeBox,,0,0,0,,{\\an7\\pos(${pillX},${pillY})\\bord0\\shad0\\1c${boxAss}\\1a${boxAlpha}\\p1}${vectorPath}{\\p0}`
       );
@@ -261,7 +238,7 @@ function buildHighlightBoxEvents(cue, words, style, posX, posY, an, cueMetrics, 
         : label;
     }).join(' ');
     events.push(
-      `Dialogue: 2,${msToAssTime(start)},${msToAssTime(end)},Karaoke,,0,0,0,,{\\an${an}\\pos(${posX},${posY})${fitScaleTag(scalePct)}}${line}`
+      `Dialogue: 2,${msToAssTime(start)},${msToAssTime(end)},Karaoke,,0,0,0,,{\\an${an}\\pos(${posX},${textY})${fitScaleTag(scalePct)}}${line}`
     );
   }
   return events;
@@ -320,29 +297,37 @@ export function generateKaraokeAss(cues, rawStyle = {}, options = {}) {
     const words = ensureCueWords(cue);
     if (!words.length) continue;
 
-    const cueMetrics = wordMetricsByCue[index];
-    const { scalePct } = computeLineGeometry(words, style, posX, cueMetrics, width);
-    lines.push(...buildTextBackgroundEvent(cue, words, style, posX, posY, cueMetrics, width));
+    const geometry = computeLineGeometry(words, style, posX, wordMetricsByCue[index], width);
+    const { scalePct } = geometry;
+    const textY = posY - Math.round((geometry.metrics.baselineOffset ?? 0) * geometry.fitScale);
+    lines.push(...buildTextBackgroundEvent(cue, style, posY, geometry));
 
     let cueEvents;
     switch (style.animation) {
+      case 'none': {
+        const line = words.map(word => escapeAssText(displayWord(word.text, style.uppercase))).join(' ');
+        cueEvents = [
+          `Dialogue: 2,${msToAssTime(cue.start)},${msToAssTime(cue.end)},Karaoke,,0,0,0,,{\\an${an}\\pos(${posX},${textY})${fitScaleTag(scalePct)}}${line}`
+        ];
+        break;
+      }
       case 'karaoke-fill':
-        cueEvents = buildKaraokeFillEvents(cue, words, style, posX, posY, an, scalePct);
+        cueEvents = buildKaraokeFillEvents(cue, words, style, posX, textY, an, scalePct);
         break;
       case 'word-highlight':
-        cueEvents = buildWordHighlightEvents(cue, words, style, posX, posY, an, scalePct);
+        cueEvents = buildWordHighlightEvents(cue, words, style, posX, textY, an, scalePct);
         break;
       case 'pop-bounce':
-        cueEvents = buildPopBounceEvents(cue, words, style, posX, posY, an, scalePct);
+        cueEvents = buildPopBounceEvents(cue, words, style, posX, textY, an, scalePct);
         break;
       case 'word-reveal':
-        cueEvents = buildWordRevealEvents(cue, words, style, posX, posY, an, scalePct);
+        cueEvents = buildWordRevealEvents(cue, words, style, posX, textY, an, scalePct);
         break;
       case 'highlight-box':
-        cueEvents = buildHighlightBoxEvents(cue, words, style, posX, posY, an, cueMetrics, width);
+        cueEvents = buildHighlightBoxEvents(cue, words, style, posX, posY, textY, an, geometry);
         break;
       default:
-        cueEvents = buildKaraokeFillEvents(cue, words, style, posX, posY, an, scalePct);
+        cueEvents = buildKaraokeFillEvents(cue, words, style, posX, textY, an, scalePct);
         break;
     }
     lines.push(...cueEvents);

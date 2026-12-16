@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { mkdir } from 'node:fs/promises';
-import { validateSettings } from './ipc-contract.js';
+import { DesktopRequestError, validateKaraokeTemplate, validateSettings } from './ipc-contract.js';
 import { DEFAULT_ORIENTATION, DEFAULT_FONT_SIZE, DEFAULT_CAPTION_FONT } from '../captions/layout.js';
 import { sanitizeOutputSuffix } from '../captions/output-path.js';
 import { DEFAULT_KARAOKE_STYLE, normalizeKaraokeStyle } from '../karaoke/templates.js';
@@ -48,6 +47,18 @@ function normalizeSettings(value) {
   return settings;
 }
 
+async function writeJsonAtomically(path, value) {
+  await mkdir(dirname(path), { recursive: true });
+  const temporaryPath = `${path}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temporaryPath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+    await rename(temporaryPath, path);
+  } catch (error) {
+    await rm(temporaryPath, { force: true }).catch(() => {});
+    throw error;
+  }
+}
+
 export function createSettingsStore(userDataPath) {
   const settingsPath = join(userDataPath, 'settings.json');
   return {
@@ -64,16 +75,40 @@ export function createSettingsStore(userDataPath) {
     },
     async save(value) {
       const settings = normalizeSettings(validateSettings(value));
-      await mkdir(dirname(settingsPath), { recursive: true });
-      const temporaryPath = `${settingsPath}.${randomUUID()}.tmp`;
-      try {
-        await writeFile(temporaryPath, `${JSON.stringify(settings, null, 2)}\n`, 'utf8');
-        await rename(temporaryPath, settingsPath);
-      } catch (error) {
-        await rm(temporaryPath, { force: true }).catch(() => {});
-        throw error;
-      }
+      await writeJsonAtomically(settingsPath, settings);
       return settings;
+    }
+  };
+}
+
+export function createKaraokeTemplateStore(userDataPath) {
+  const path = join(userDataPath, 'caption-templates.json');
+  let pending = Promise.resolve();
+
+  async function read() {
+    try {
+      const stored = JSON.parse(await readFile(path, 'utf8'));
+      return stored.map(validateKaraokeTemplate);
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+  }
+
+  return {
+    read,
+    async save(value) {
+      const template = validateKaraokeTemplate(value);
+      const save = pending.then(async () => {
+        const templates = await read();
+        if (templates.some(({ name }) => name.toLowerCase() === template.name.toLowerCase())) {
+          throw new DesktopRequestError('DUPLICATE_TEMPLATE', 'A saved template already has this name.');
+        }
+        await writeJsonAtomically(path, [...templates, template]);
+        return template;
+      });
+      pending = save.catch(() => {});
+      return save;
     }
   };
 }

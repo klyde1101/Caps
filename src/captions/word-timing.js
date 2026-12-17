@@ -59,6 +59,60 @@ function scaleWordsToRange(words, oldStart, oldEnd, newStart, newEnd) {
   return scaled;
 }
 
+export function clampWordsToRange(words, nextStart, nextEnd) {
+  if (!Array.isArray(words) || !words.length) return [];
+  const safeStart = Math.max(0, Math.round(nextStart));
+  const safeEnd = Math.max(safeStart + Math.max(1, words.length), Math.round(nextEnd));
+  const firstStart = words[0].start;
+  const lastEnd = words.at(-1).end;
+
+  // Completely disjoint move (e.g. shifting a cue to a new timeline position): scale proportionally.
+  if (safeStart >= lastEnd || safeEnd <= firstStart) {
+    return scaleWordsToRange(words, firstStart, Math.max(firstStart + 1, lastEnd), safeStart, safeEnd);
+  }
+
+  // Expanding bounds (all spoken words already fit): preserve exact word timestamps untouched.
+  if (safeStart <= firstStart && safeEnd >= lastEnd) {
+    return words.map((word) => ({
+      text: String(word.text),
+      start: Math.round(word.start),
+      end: Math.max(Math.round(word.start) + 1, Math.round(word.end))
+    }));
+  }
+
+  // Shortening / partial trim: keep interior spoken timestamps intact, clamping only out-of-range edges.
+  const clamped = words.map((word) => ({
+    text: String(word.text),
+    start: Math.round(word.start),
+    end: Math.max(Math.round(word.start) + 1, Math.round(word.end))
+  }));
+
+  // Forward pass: enforce start >= safeStart, monotonic order, and >= 1ms per word.
+  let minStart = safeStart;
+  for (let i = 0; i < clamped.length; i += 1) {
+    const remaining = clamped.length - i - 1;
+    const maxStart = safeEnd - remaining - 1;
+    clamped[i].start = Math.max(minStart, Math.min(maxStart, clamped[i].start));
+    const maxEnd = safeEnd - remaining;
+    clamped[i].end = Math.max(clamped[i].start + 1, Math.min(maxEnd, clamped[i].end));
+    minStart = clamped[i].end;
+  }
+
+  // Backward pass: ensure no word overflows safeEnd while keeping earlier words anchored where possible.
+  let maxAllowedEnd = safeEnd;
+  for (let i = clamped.length - 1; i >= 0; i -= 1) {
+    if (clamped[i].end > maxAllowedEnd) {
+      clamped[i].end = Math.max(safeStart + i + 1, maxAllowedEnd);
+    }
+    if (clamped[i].start >= clamped[i].end) {
+      clamped[i].start = Math.max(safeStart + i, clamped[i].end - 1);
+    }
+    maxAllowedEnd = clamped[i].start;
+  }
+
+  return clamped;
+}
+
 export function ensureCueWords(cue) {
   if (Array.isArray(cue?.words) && cue.words.length) {
     return cue.words.map((word) => ({
@@ -81,7 +135,7 @@ export function reconcileCueWords(cue, nextText = cue.text, nextStart = cue.star
 
   const timingChanged = cue.start !== nextStart || cue.end !== nextEnd;
   const baseWords = timingChanged
-    ? scaleWordsToRange(cue.words, cue.start, cue.end, nextStart, nextEnd)
+    ? clampWordsToRange(cue.words, nextStart, nextEnd)
     : cue.words.map((word) => ({ text: word.text, start: word.start, end: word.end }));
 
   // Same word count (e.g. typo fix, casing, punctuation): keep exact word timestamps 1-to-1.

@@ -122,3 +122,60 @@ test('Windows caption saves do not create a temporary file beside the SRT', asyn
     assert.deepEqual(entriesDuringSave, ['captions.srt']);
   });
 });
+
+test('full-cue save persists inserted, split, and merged cues with aligned word timings', async () => {
+  await fixture(async ({ outputPath, original, store, previewToken }) => {
+    const nextCues = [
+      {
+        index: 1,
+        start: 100,
+        end: 500,
+        text: 'Wrong',
+        words: [{ text: 'Wrong', start: 100, end: 500 }]
+      },
+      {
+        index: 2,
+        start: 550,
+        end: 900,
+        text: 'word.',
+        words: [{ text: 'word.', start: 550, end: 900 }]
+      },
+      {
+        index: 3,
+        start: 1000,
+        end: 2200,
+        text: 'Inserted and next.',
+        words: [
+          { text: 'Inserted', start: 1000, end: 1300 },
+          { text: 'and', start: 1350, end: 1500 },
+          { text: 'next.', start: 1600, end: 2200 }
+        ]
+      }
+    ];
+
+    const saved = await store.save({ previewToken, original, cues: nextCues });
+    assert.equal(saved.saved, 3);
+    assert.equal(await readFile(outputPath, 'utf8'), exportSrt(nextCues));
+    const timeline = await store.karaokeTimeline(previewToken);
+    assert.equal(timeline.cues.length, 3);
+    assert.deepEqual(timeline.cues[1].words, [{ text: 'word.', start: 550, end: 900 }]);
+    assert.deepEqual(timeline.cues[2].words[0], { text: 'Inserted', start: 1000, end: 1300 });
+
+    // Reject empty text and overlaps on full-cue save.
+    await assert.rejects(
+      store.save({ previewToken, original: saved.original, cues: [{ index: 1, start: 0, end: 500, text: '   ' }] }),
+      { code: 'INVALID_REQUEST' }
+    );
+    await assert.rejects(
+      store.save({
+        previewToken,
+        original: saved.original,
+        cues: [
+          { index: 1, start: 0, end: 600, text: 'A' },
+          { index: 2, start: 500, end: 900, text: 'B' }
+        ]
+      }),
+      { code: 'INVALID_REQUEST' }
+    );
+  });
+});

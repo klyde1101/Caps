@@ -38,7 +38,8 @@ const DEVICES = new Set(['auto', 'cpu', 'cuda', 'xpu', 'mps']);
 const COMPUTE_TYPES = new Set(['default', 'float16', 'float32', 'int8']);
 const OUTPUT_BEHAVIORS = new Set(['beside-input', 'choose']);
 const START_FIELDS = new Set(['inputPath', 'outputPath', 'overwrite', 'mode', 'language', 'model', 'whisperxPath', 'device', 'deviceIndex', 'computeType', 'grouping', 'karaoke']);
-const SETTINGS_FIELDS = new Set(['mode', 'orientation', 'fontSize', 'fontFamily', 'language', 'model', 'whisperxPath', 'device', 'deviceIndex', 'computeType', 'outputBehavior', 'outputSuffix', 'timing', 'karaoke']);
+const SETTINGS_FIELDS = new Set(['mode', 'orientation', 'fontSize', 'fontFamily', 'language', 'model', 'whisperxPath', 'device', 'deviceIndex', 'computeType', 'outputBehavior', 'outputSuffix', 'timing', 'karaoke', 'editorColumns']);
+const EDITOR_COLUMN_FIELDS = new Set(['start', 'end', 'duration', 'cps', 'cpl', 'gap']);
 
 function validateFontFamily(value) {
   if (value !== undefined && (typeof value !== 'string' || !Object.hasOwn(CAPTION_FONTS, value))) {
@@ -244,6 +245,16 @@ export function validateBatchRequests(value) {
   return requests;
 }
 
+function validateEditorColumns(value) {
+  assertRecord(value, 'editorColumns');
+  assertKnownFields(value, EDITOR_COLUMN_FIELDS);
+  for (const [key, flag] of Object.entries(value)) {
+    if (typeof flag !== 'boolean') {
+      throw new DesktopRequestError('INVALID_REQUEST', `editorColumns.${key} must be a boolean.`);
+    }
+  }
+}
+
 export function validateSettings(value) {
   assertRecord(value, 'Settings');
   assertKnownFields(value, SETTINGS_FIELDS);
@@ -255,6 +266,7 @@ export function validateSettings(value) {
   if (value.outputSuffix !== undefined && (typeof value.outputSuffix !== 'string' || value.outputSuffix.length > 64)) throw new DesktopRequestError('INVALID_REQUEST', 'Output file suffix must be a string up to 64 characters.');
   if (value.timing !== undefined) validateTiming(value.timing);
   if (value.karaoke !== undefined) validateKaraokeConfig(value.karaoke);
+  if (value.editorColumns !== undefined) validateEditorColumns(value.editorColumns);
   return structuredClone(value);
 }
 

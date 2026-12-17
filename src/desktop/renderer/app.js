@@ -31,13 +31,36 @@ function createUiIcon(name) {
 }
 
 let karaokeStudio;
-const cueList = createCueList($('#preview-body'), $('.preview .table-wrap'), cue => makeCueRow(cue));
+const cueList = createCueList(
+  $('#preview-body'),
+  $('.preview .table-wrap'),
+  cue => makeCueRow(cue),
+  (row, cue) => captionEditor.patchRow(row, cue, lastResult)
+);
 const confirmModelDelete = createModelDeleteDialog($('#model-delete-dialog'));
 const captionEditor = createCaptionEditor(
-  () => renderPreview(lastResult, $('#preview-search').value, 0),
-  index => cueList.ensureCue(index),
+  (opts) => renderPreview(lastResult, $('#preview-search').value, 0, opts),
+  indexOrId => cueList.ensureCue(indexOrId),
   () => karaokeStudio?.syncCues(),
-  () => void karaokeStudio?.refreshTimeline?.()
+  () => void karaokeStudio?.refreshTimeline?.(),
+  {
+    getLayout: () => lastResult?.layout ?? captionLayout(settings.orientation, settings.fontSize, settings.fontFamily),
+    getTiming: () => settings.timing,
+    getColumns: () => settings.editorColumns,
+    onToggleColumn: (key, visible) => {
+      settings.editorColumns = { ...defaults.editorColumns, ...settings.editorColumns, [key]: Boolean(visible) };
+      applyEditorColumns();
+      void window.caps.saveSettings?.(settings).catch(() => {});
+    },
+    onToast: (message) => showToast(message),
+    getSearchQuery: () => $('#preview-search')?.value ?? '',
+    clearSearch: () => {
+      const search = $('#preview-search');
+      const clear = $('#clear-caption-search');
+      if (search) search.value = '';
+      if (clear) clear.hidden = true;
+    }
+  }
 );
 const playerControls = mountPlayerControls($('#caption-player'));
 karaokeStudio = mountKaraokeStudio({
@@ -82,7 +105,8 @@ const defaults = {
   fontFamily: DEFAULT_CAPTION_FONT,
   mode: 'social-media', language: 'en', model: DEFAULT_MODEL, whisperxPath: '', device: 'auto', deviceIndex: 0, computeType: 'default', outputBehavior: 'beside-input', outputSuffix: '',
   timing: { minDurationMs: 100, bridgeGapMs: 80 },
-  karaoke: { enabled: false, ...DEFAULT_KARAOKE_STYLE }
+  karaoke: { enabled: false, ...DEFAULT_KARAOKE_STYLE },
+  editorColumns: { start: true, end: true, duration: false, cps: false, cpl: false, gap: false }
 };
 const availableDevices = new Set(['auto', 'cpu', 'cuda']);
 const indexedDevices = new Set(['cuda']);
@@ -982,6 +1006,17 @@ function displayFailure(error) {
   $('#retry-job').hidden = error.code === 'CANCELLED';
 }
 
+function applyEditorColumns() {
+  const table = $('.preview table');
+  const cols = { ...defaults.editorColumns, ...(settings.editorColumns ?? {}) };
+  let visibleCount = 2; // # and Caption are always visible
+  for (const [key, visible] of Object.entries(cols)) {
+    if (visible) visibleCount += 1;
+    if (table) table.dataset[`col${key[0].toUpperCase()}${key.slice(1)}`] = visible ? 'true' : 'false';
+  }
+  cueList.setColSpan(visibleCount);
+}
+
 function selectCompletedResult(index) {
   const result = batchResults[index];
   if (!result || (lastResult === result && $('#batch-results').querySelector('button[aria-pressed="true"]')?.dataset.index === String(index))) return;
@@ -990,7 +1025,6 @@ function selectCompletedResult(index) {
   const videoCaptionEl = $('#video-caption');
   if (videoCaptionEl) videoCaptionEl.style.fontFamily = `"${carriedStyle.fontFamily}", sans-serif`;
   void karaokeStudio?.open(result, carriedStyle);
-  void captionEditor.open(result);
   const folder = lastResult.outputPath.replace(/[\\/][^\\/]+$/, '');
   $('#completed-path').textContent = folder.split(/[\\/]/).at(-1) || folder;
   $('#completed-path').title = folder;
@@ -999,8 +1033,12 @@ function selectCompletedResult(index) {
   $('#result-filename').title = filename;
   $('#result-filename').textContent = filename;
   $('#file-duration').textContent = Number.isFinite(lastResult.processingDurationMs) ? String(Math.round(lastResult.processingDurationMs / 1000)) : '—';
-  $('#preview-search').value = ''; previewOffset = 0; renderPreview(lastResult, '', 0);
+  $('#preview-search').value = ''; previewOffset = 0;
   for (const [buttonIndex, button] of [...$('#batch-results').querySelectorAll('button')].entries()) button.setAttribute('aria-pressed', String(buttonIndex === index));
+  void renderPreview(lastResult, '', 0, { preserveScroll: false });
+  void Promise.resolve(captionEditor.open(result)).then((opened) => {
+    if (opened && lastResult === result) void renderPreview(result, $('#preview-search').value, 0, { preserveScroll: false });
+  });
 }
 
 function formatDuration(ms) {
@@ -1047,30 +1085,42 @@ function cueIsUnusual(cue) {
 
 function makeCueRow(cue) {
   const row = document.createElement('tr');
-  if (cueIsUnusual(cue)) {
-    row.className = 'warning-row';
-    row.title = !/\s/u.test(cue.text.trim())
-      ? 'This word exceeds the selected caption limit and was kept intact. Review its fit in your video editor.'
-      : 'This caption exceeds the estimated line fit or five-word target.';
-  }
-  for (const value of [cue.index, formatTime(cue.start), formatTime(cue.end), cue.text]) {
-    const cell = document.createElement('td'); cell.textContent = value; row.append(cell);
-  }
-  if (row.classList.contains('warning-row')) {
-    const badge = document.createElement('span'); badge.className = 'review-badge'; badge.textContent = 'Needs review';
-    row.lastElementChild.append(badge);
+  const columns = [
+    ['index', cue.index],
+    ['start', formatTime(cue.start)],
+    ['end', formatTime(cue.end)],
+    ['duration', ''],
+    ['cps', ''],
+    ['cpl', ''],
+    ['gap', ''],
+    ['caption', cue.text]
+  ];
+  for (const [col, value] of columns) {
+    const cell = document.createElement('td');
+    cell.dataset.col = col;
+    cell.textContent = value;
+    row.append(cell);
   }
   captionEditor.decorate(row, cue, lastResult);
   return row;
 }
 
-async function renderPreview(result, query, offset) {
+async function renderPreview(result, query, offset, { preserveScroll = false } = {}) {
   clearTimeout(previewSearchTimer);
   if (!result) return;
   const token = ++previewToken;
   const body = $('#preview-body');
   const preview = $('.preview');
   navigationAnimations.get(body)?.cancel();
+  const live = captionEditor.getDisplayCues?.(query, result.previewToken);
+  if (live && live.total > 0) {
+    previewOffset = 0;
+    cueList.set(live.cues, { preserveScroll });
+    captionEditor.syncPlayback();
+    $('#preview-count').textContent = query.trim() ? `${live.matches} of ${live.total}` : `${live.total} in total`;
+    $('#caption-empty').hidden = live.cues.length !== 0;
+    return;
+  }
   preview.setAttribute('aria-busy', 'true');
   $('#preview-count').textContent = 'Loading captions…';
   try {
@@ -1081,7 +1131,7 @@ async function renderPreview(result, query, offset) {
       cues.push(...page.cues);
     } while (cues.length < page.matches && page.cues.length);
     previewOffset = 0;
-    cueList.set(cues);
+    cueList.set(cues, { preserveScroll });
     captionEditor.syncPlayback();
     $('#preview-count').textContent = query.trim() ? page.matches + ' of ' + page.total : page.total + ' in total';
     $('#caption-empty').hidden = cues.length !== 0;
@@ -1504,6 +1554,8 @@ async function initializeRenderer() {
   savedSettings = structuredClone(settings);
   settings.mode = 'social-media';
   settings.karaoke = { enabled: Boolean(settings.karaoke?.enabled), ...normalizeKaraokeStyle(settings.karaoke) };
+  settings.editorColumns = { ...defaults.editorColumns, ...(settings.editorColumns ?? {}) };
+  applyEditorColumns();
   initImportKaraokeControls();
   syncImportKaraokeControls();
   karaokeStudio?.setStyle(settings.karaoke);

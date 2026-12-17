@@ -24,6 +24,7 @@ export function playerShortcutAllowed(target, root, document) {
   return !root.closest('[hidden]') && !document.body.classList.contains('settings-open')
     && !document.querySelector('dialog[open], [role="dialog"]:not(dialog):not([hidden])')
     && !document.querySelector('#player-shortcuts:popover-open')
+    && !document.querySelector('#caption-context-menu:not([hidden])')
     && !target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]')
     && (!control || root.contains?.(control));
 }
@@ -258,6 +259,7 @@ export function mountPlayerControls(root) {
     // Let a focused toolbar button handle Space as a normal button activation.
     if (key === ' ' && event.target?.closest('button')) return;
     if (![' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'm', 'f', 'home', 'end'].includes(key)) return;
+    if ((key === 'home' || key === 'end') && event.target?.closest?.('.table-wrap')) return;
     event.preventDefault();
     if (key === ' ') { if (!event.repeat) void toggle(); }
     else if (key === 'arrowleft' || key === 'arrowright') move(currentTime() + (key === 'arrowleft' ? -5 : 5));

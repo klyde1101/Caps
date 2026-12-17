@@ -262,10 +262,15 @@ export function createPreviewStore(dependencies = {}) {
       return entry.loading.then(cues => formatTimeline({ ...entry, cues }));
     },
 
-    async save({ previewToken, changes, original } = {}) {
+    async save({ previewToken, changes, cues: nextCues, original } = {}) {
       checkOpen();
       if (saving) throw new DesktopRequestError('SAVE_BUSY', 'A caption save is already in progress.');
-      if (!entries.has(previewToken) || !Array.isArray(changes) || changes.length < 1 || changes.length > 100000 || typeof original !== 'string') {
+      const hasFullCues = Array.isArray(nextCues);
+      const hasChanges = Array.isArray(changes);
+      if (!entries.has(previewToken) || typeof original !== 'string'
+        || (!hasFullCues && !hasChanges)
+        || (hasFullCues && (nextCues.length < 1 || nextCues.length > 100000))
+        || (!hasFullCues && (changes.length < 1 || changes.length > 100000))) {
         throw new DesktopRequestError('INVALID_REQUEST', 'Invalid caption corrections.');
       }
       let finishSaving;
@@ -278,51 +283,111 @@ export function createPreviewStore(dependencies = {}) {
         const timeline = timelines.get(previewToken);
         if (timeline) observeSrt(timeline, cues);
         if (exportSrt(cues) !== original) throw new DesktopRequestError('OUTPUT_CONFLICT', 'This SRT changed outside CAPS. Reopen the preview before saving corrections.');
-        const seen = new Set();
-        const deletedIndices = new Set();
-        let timingChanged = false;
-        for (const change of changes) {
-          if (!change || !Number.isInteger(change.index) || change.index < 1 || change.index > cues.length || seen.has(change.index)
-            || (change.deleted !== undefined && change.deleted !== true)
-            || (!change.deleted && change.text === undefined && change.start === undefined && change.end === undefined)) {
-            throw new DesktopRequestError('INVALID_REQUEST', 'Invalid caption corrections.');
-          }
-          seen.add(change.index);
-          if (change.deleted) {
-            deletedIndices.add(change.index - 1);
-            continue;
-          }
-          const cue = cues[change.index - 1];
-          if (change.text !== undefined) {
-            if (typeof change.text !== 'string' || !change.text.trim() || change.text.length > 10000 || /[\u0000-\u0008\u000b-\u001f<>]/u.test(change.text)
-              || /\n\s*\n/u.test(change.text.replace(/\r\n?/g, '\n')) || change.text.includes('-->')) {
+
+        let remaining;
+        let updated;
+        let savedCount;
+
+        if (hasFullCues) {
+          remaining = [];
+          const normalizedWordCues = [];
+          for (let idx = 0; idx < nextCues.length; idx += 1) {
+            const item = nextCues[idx];
+            if (!item || typeof item !== 'object' || Array.isArray(item)) {
+              throw new DesktopRequestError('INVALID_REQUEST', 'Invalid caption corrections.');
+            }
+            if (typeof item.text !== 'string' || !item.text.trim() || item.text.length > 10000
+              || /[\u0000-\u0008\u000b-\u001f<>]/u.test(item.text)
+              || /\n\s*\n/u.test(item.text.replace(/\r\n?/g, '\n')) || item.text.includes('-->')) {
               throw new DesktopRequestError('INVALID_REQUEST', 'Captions must contain plain text without empty lines, tags, or timestamp arrows.');
             }
-            cue.text = change.text.trim().replace(/\r\n?/g, '\n');
-          }
-          for (const field of ['start', 'end']) {
-            if (change[field] === undefined) continue;
-            if (!Number.isInteger(change[field]) || change[field] < 0 || change[field] > MAX_TIMESTAMP_MS) {
-              throw new DesktopRequestError('INVALID_REQUEST', `Caption ${change.index} has an invalid ${field} time.`);
+            for (const field of ['start', 'end']) {
+              if (!Number.isInteger(item[field]) || item[field] < 0 || item[field] > MAX_TIMESTAMP_MS) {
+                throw new DesktopRequestError('INVALID_REQUEST', `Caption ${idx + 1} has an invalid ${field} time.`);
+              }
             }
-            timingChanged ||= cue[field] !== change[field];
-            cue[field] = change[field];
+            let validatedWords;
+            if (item.words !== undefined) {
+              if (!Array.isArray(item.words) || item.words.length > 500) {
+                throw new DesktopRequestError('INVALID_REQUEST', 'Invalid word timing in caption.');
+              }
+              validatedWords = item.words.map((word) => {
+                if (!word || typeof word !== 'object' || Array.isArray(word)
+                  || typeof word.text !== 'string' || !word.text.trim() || word.text.length > 500
+                  || !Number.isFinite(word.start) || !Number.isFinite(word.end)
+                  || word.start < 0 || word.end < word.start) {
+                  throw new DesktopRequestError('INVALID_REQUEST', 'Invalid word timing in caption.');
+                }
+                const wStart = Math.round(word.start);
+                return {
+                  text: word.text.trim(),
+                  start: wStart,
+                  end: Math.max(wStart + 1, Math.round(word.end))
+                };
+              });
+            }
+            const cleanText = item.text.trim().replace(/\r\n?/g, '\n');
+            const cueRecord = { index: idx + 1, start: item.start, end: item.end, text: cleanText };
+            remaining.push(cueRecord);
+            normalizedWordCues.push({
+              ...cueRecord,
+              words: validatedWords?.length ? validatedWords : ensureCueWords(cueRecord)
+            });
           }
-        }
-        const remaining = deletedIndices.size ? cues.filter((_, index) => !deletedIndices.has(index)) : cues;
-        if (!remaining.length) {
-          throw new DesktopRequestError('INVALID_REQUEST', 'At least one caption must remain in the file.');
-        }
-        if (timingChanged || deletedIndices.size) {
           const error = captionTimingError(remaining);
           if (error) throw new DesktopRequestError('INVALID_REQUEST', error);
+          updated = normalizedWordCues;
+          savedCount = remaining.length;
+        } else {
+          const seen = new Set();
+          const deletedIndices = new Set();
+          let timingChanged = false;
+          for (const change of changes) {
+            if (!change || !Number.isInteger(change.index) || change.index < 1 || change.index > cues.length || seen.has(change.index)
+              || (change.deleted !== undefined && change.deleted !== true)
+              || (!change.deleted && change.text === undefined && change.start === undefined && change.end === undefined)) {
+              throw new DesktopRequestError('INVALID_REQUEST', 'Invalid caption corrections.');
+            }
+            seen.add(change.index);
+            if (change.deleted) {
+              deletedIndices.add(change.index - 1);
+              continue;
+            }
+            const cue = cues[change.index - 1];
+            if (change.text !== undefined) {
+              if (typeof change.text !== 'string' || !change.text.trim() || change.text.length > 10000 || /[\u0000-\u0008\u000b-\u001f<>]/u.test(change.text)
+                || /\n\s*\n/u.test(change.text.replace(/\r\n?/g, '\n')) || change.text.includes('-->')) {
+                throw new DesktopRequestError('INVALID_REQUEST', 'Captions must contain plain text without empty lines, tags, or timestamp arrows.');
+              }
+              cue.text = change.text.trim().replace(/\r\n?/g, '\n');
+            }
+            for (const field of ['start', 'end']) {
+              if (change[field] === undefined) continue;
+              if (!Number.isInteger(change[field]) || change[field] < 0 || change[field] > MAX_TIMESTAMP_MS) {
+                throw new DesktopRequestError('INVALID_REQUEST', `Caption ${change.index} has an invalid ${field} time.`);
+              }
+              timingChanged ||= cue[field] !== change[field];
+              cue[field] = change[field];
+            }
+          }
+          remaining = deletedIndices.size ? cues.filter((_, index) => !deletedIndices.has(index)) : cues;
+          if (!remaining.length) {
+            throw new DesktopRequestError('INVALID_REQUEST', 'At least one caption must remain in the file.');
+          }
+          if (timingChanged || deletedIndices.size) {
+            const error = captionTimingError(remaining);
+            if (error) throw new DesktopRequestError('INVALID_REQUEST', error);
+          }
+          const snapshot = timeline?.snapshotPath;
+          const wordCues = timeline?.cues ?? (snapshot ? await readSnapshot(snapshot) : null);
+          updated = wordCues ? updateWordCues(wordCues, cues, remaining, changes, deletedIndices) : null;
+          savedCount = changes.length;
         }
+
         const content = exportSrt(remaining);
-        const snapshot = timeline?.snapshotPath;
-        const wordCues = timeline?.cues ?? (snapshot ? await readSnapshot(snapshot) : null);
-        const updated = wordCues ? updateWordCues(wordCues, cues, remaining, changes, deletedIndices) : null;
         const bytes = updated ? estimateTimelineBytes(updated) : 0;
-        if (timeline?.hasAlignment && updated) {
+        const shouldPersistAlignment = Boolean(updated && (timeline?.hasAlignment || (hasFullCues && nextCues.some((cue) => Array.isArray(cue.words) && cue.words.length > 0))));
+        if (shouldPersistAlignment) {
           // Stage the updated alignment before committing the SRT. A failed save keeps the previous snapshot.
           nextSnapshot = nextSnapshotPath();
           await writeFile(nextSnapshot, serialize(updated), { flag: 'wx' });
@@ -351,9 +416,9 @@ export function createPreviewStore(dependencies = {}) {
             timeline.hasAlignment = true;
             nextSnapshot = undefined;
           }
-          if (timeline.cues !== null) {
+          if (timeline.cues !== null || hasFullCues) {
             const otherBytes = totalTimelineBytes - timeline.bytes;
-            if (otherBytes === 0 || otherBytes + bytes <= maxMemoryBytes) {
+            if (updated && (otherBytes === 0 || otherBytes + bytes <= maxMemoryBytes)) {
               setCachedCues(timeline, updated, bytes);
               touchTimeline(previewToken, timeline);
             } else {
@@ -361,7 +426,7 @@ export function createPreviewStore(dependencies = {}) {
             }
           }
         }
-        return { saved: changes.length, original: content };
+        return { saved: savedCount, original: content };
       } finally {
         removeSnapshot(nextSnapshot);
         saving = undefined;

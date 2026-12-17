@@ -319,7 +319,7 @@
           </div>
           <div id="review-captions-pane" class="review-pane" role="tabpanel" aria-labelledby="review-tab-captions">
             <div class="captions-toolbar">
-              <p class="review-instruction">Select a caption to edit its text or times. Click a timestamp to seek.</p>
+              <p class="review-instruction">Select a caption to edit. Right-click for split, merge, insert, or columns.</p>
               <label class="review-search">
                 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m15 15 5 5"/></svg>
                 <span class="sr-only">Find a caption</span>
@@ -328,13 +328,17 @@
               </label>
             </div>
             <div class="table-wrap" tabindex="0" aria-label="Caption list">
-              <table>
+              <table data-col-start="true" data-col-end="true" data-col-duration="false" data-col-cps="false" data-col-cpl="false" data-col-gap="false">
                 <thead>
                   <tr>
-                    <th class="cue-number" aria-hidden="true">#</th>
-                    <th>Start</th>
-                    <th>End</th>
-                    <th>Caption</th>
+                    <th class="cue-number" data-col="index" aria-hidden="true">#</th>
+                    <th data-col="start">Start</th>
+                    <th data-col="end">End</th>
+                    <th data-col="duration">Dur</th>
+                    <th data-col="cps">CPS</th>
+                    <th data-col="cpl">CPL</th>
+                    <th data-col="gap">Gap</th>
+                    <th data-col="caption">Caption</th>
                   </tr>
                 </thead>
                 <tbody id="preview-body"></tbody>
@@ -697,6 +701,81 @@
         <h2 id="review-confirm-title"></h2>
         <p id="review-confirm-message"></p>
         <div class="review-dialog-actions"></div>
+      </dialog>
+      <div id="caption-context-menu" class="caption-context-menu" role="menu" aria-label="Caption actions" hidden></div>
+      <dialog id="insert-subtitle-dialog" class="caption-edit-dialog" aria-labelledby="insert-subtitle-title">
+        <form method="dialog" class="caption-edit-form">
+          <h2 id="insert-subtitle-title">Insert subtitle after current line</h2>
+          <div class="caption-edit-times">
+            <label>
+              <span>Start</span>
+              <input id="insert-cue-start" type="text" spellcheck="false" autocomplete="off">
+            </label>
+            <label>
+              <span>End</span>
+              <input id="insert-cue-end" type="text" spellcheck="false" autocomplete="off">
+            </label>
+          </div>
+          <label class="caption-edit-text-field">
+            <span>Caption text</span>
+            <textarea id="insert-cue-text" rows="3" maxlength="10000" placeholder="Type subtitle text…"></textarea>
+          </label>
+          <p id="insert-cue-metrics" class="caption-edit-metrics"></p>
+          <p id="insert-cue-error" class="caption-edit-error" role="alert" hidden></p>
+          <div class="review-dialog-actions">
+            <button id="insert-cue-cancel" type="button">Cancel</button>
+            <button id="insert-cue-confirm" type="submit" class="primary">Insert</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="assisted-split-dialog" class="caption-edit-dialog" aria-labelledby="assisted-split-title">
+        <div class="caption-edit-form">
+          <h2 id="assisted-split-title">Assisted split</h2>
+          <p id="assisted-split-reason" class="caption-edit-hint"></p>
+          <div id="assisted-split-strip" class="split-word-strip" role="group" aria-label="Choose split point"></div>
+          <div class="assist-preview-grid">
+            <div class="assist-preview-card">
+              <span class="assist-preview-label">Line 1</span>
+              <p id="assisted-split-left" class="assist-preview-text"></p>
+              <small id="assisted-split-left-meta" class="caption-edit-metrics"></small>
+            </div>
+            <div class="assist-preview-card">
+              <span class="assist-preview-label">Line 2</span>
+              <p id="assisted-split-right" class="assist-preview-text"></p>
+              <small id="assisted-split-right-meta" class="caption-edit-metrics"></small>
+            </div>
+          </div>
+          <div class="review-dialog-actions">
+            <button id="assisted-split-cancel" type="button">Cancel</button>
+            <button id="assisted-split-confirm" type="button" class="primary">Split</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="assisted-move-dialog" class="caption-edit-dialog" aria-labelledby="assisted-move-title">
+        <div class="caption-edit-form">
+          <h2 id="assisted-move-title">Assisted move</h2>
+          <p class="caption-edit-hint">Use ← / → or the buttons below to shuttle boundary words while keeping aligned word timings.</p>
+          <div class="assist-preview-grid">
+            <div class="assist-preview-card">
+              <span id="assisted-move-left-title" class="assist-preview-label">Caption #1</span>
+              <p id="assisted-move-left-text" class="assist-preview-text"></p>
+              <small id="assisted-move-left-meta" class="caption-edit-metrics"></small>
+            </div>
+            <div class="assist-preview-card">
+              <span id="assisted-move-right-title" class="assist-preview-label">Caption #2</span>
+              <p id="assisted-move-right-text" class="assist-preview-text"></p>
+              <small id="assisted-move-right-meta" class="caption-edit-metrics"></small>
+            </div>
+          </div>
+          <div class="assist-move-controls">
+            <button id="assisted-move-left-btn" type="button">← Move word up</button>
+            <button id="assisted-move-right-btn" type="button">Move word down →</button>
+          </div>
+          <div class="review-dialog-actions">
+            <button id="assisted-move-cancel" type="button">Cancel</button>
+            <button id="assisted-move-confirm" type="button" class="primary" disabled>Apply move</button>
+          </div>
+        </div>
       </dialog>
     </section>
 

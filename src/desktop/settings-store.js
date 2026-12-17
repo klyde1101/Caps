@@ -7,6 +7,15 @@ import { sanitizeOutputSuffix } from '../captions/output-path.js';
 import { DEFAULT_KARAOKE_STYLE, normalizeKaraokeStyle } from '../karaoke/templates.js';
 import { DEFAULT_MODEL, NO_MODEL, isSupportedModel } from '../model-catalog.js';
 
+export const DEFAULT_EDITOR_COLUMNS = Object.freeze({
+  start: true,
+  end: true,
+  duration: false,
+  cps: false,
+  cpl: false,
+  gap: false
+});
+
 export const DEFAULT_SETTINGS = Object.freeze({
   mode: 'social-media',
   orientation: DEFAULT_ORIENTATION,
@@ -21,7 +30,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   outputBehavior: 'beside-input',
   outputSuffix: '',
   timing: { minDurationMs: 100, bridgeGapMs: 80 },
-  karaoke: Object.freeze({ enabled: false, ...DEFAULT_KARAOKE_STYLE })
+  karaoke: Object.freeze({ enabled: false, ...DEFAULT_KARAOKE_STYLE }),
+  editorColumns: DEFAULT_EDITOR_COLUMNS
 });
 
 function normalizeSettings(value) {
@@ -32,6 +42,10 @@ function normalizeSettings(value) {
     karaoke: {
       enabled: Boolean(value?.karaoke?.enabled),
       ...normalizeKaraokeStyle(value?.karaoke)
+    },
+    editorColumns: {
+      ...DEFAULT_EDITOR_COLUMNS,
+      ...(value?.editorColumns ?? {})
     },
     fontSize: DEFAULT_FONT_SIZE,
     fontFamily: DEFAULT_CAPTION_FONT,

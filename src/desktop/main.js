@@ -435,7 +435,7 @@ function registerIpcHandlers(settings, karaokeTemplates) {
     return true;
   }));
   ipcMain.handle(IPC_CHANNELS.COPY_TEXT, safeHandler(async (_event, value) => {
-    if (typeof value !== 'string' || value.length > 32000) throw Object.assign(new Error('Invalid text.'), { code: 'INVALID_REQUEST' });
+    if (typeof value !== 'string' || value.length > 5000000) throw Object.assign(new Error('Invalid text.'), { code: 'INVALID_REQUEST' });
     clipboard.writeText(value);
     return true;
   }));

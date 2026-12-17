@@ -1,16 +1,27 @@
-// Window long transcripts while keeping one scrolling table and variable row heights.
-export function createCueList(body, pane, makeRow) {
+// Window long transcripts while keeping one scrolling table, variable row heights,
+// and stable cue.id DOM reconciliation so focus and scroll survive live mutations.
+export function createCueList(body, pane, makeRow, updateRow = null) {
   let cues = [], heights = [], tops = [0], first = -1, last = -1;
-  let mounted = new Map();
+  let mountedByKey = new Map();
   let topSpacer = null, bottomSpacer = null;
+  let colSpan = 4;
 
+  const cueKey = (cue, fallbackIndex) => cue?.id ?? `idx-${cue?.index ?? fallbackIndex}`;
   const rebuild = () => { tops = [0]; for (const height of heights) tops.push(tops.at(-1) + height); };
-  function locate(y) { let lo = 0, hi = cues.length; while (lo < hi) { const mid = lo + hi >>> 1; if (tops[mid + 1] < y) lo = mid + 1; else hi = mid; } return lo; }
+  function locate(y) {
+    let lo = 0, hi = cues.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (tops[mid + 1] < y) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
 
   function makeSpacer(height) {
     const tr = body.ownerDocument.createElement('tr');
     const td = body.ownerDocument.createElement('td');
-    td.colSpan = 4;
+    td.colSpan = colSpan;
     td.style.cssText = `height:${height}px;padding:0;border:0`;
     tr.setAttribute('aria-hidden', 'true');
     tr.append(td);
@@ -23,8 +34,11 @@ export function createCueList(body, pane, makeRow) {
       return null;
     }
     if (existing) {
+      existing.firstElementChild.colSpan = colSpan;
       existing.firstElementChild.style.height = `${height}px`;
-      if (existing.parentNode !== body) body.insertBefore(existing, insertBeforeNode);
+      if (existing.parentNode !== body || existing.nextSibling !== insertBeforeNode) {
+        body.insertBefore(existing, insertBeforeNode);
+      }
       return existing;
     }
     const created = makeSpacer(height);
@@ -67,13 +81,13 @@ export function createCueList(body, pane, makeRow) {
     });
   }
 
-  function render(force = false) {
+  function render(force = false, { reconcile = false } = {}) {
     const start = cues.length > 200 ? Math.max(0, locate(pane.scrollTop) - 12) : 0;
     const end = cues.length > 200 ? Math.min(cues.length, locate(pane.scrollTop + pane.clientHeight) + 20) : cues.length;
-    if (!force && start === first && end === last) return;
+    if (!force && !reconcile && start === first && end === last) return;
 
-    if (force) {
-      mounted.clear();
+    if (force && !reconcile) {
+      mountedByKey.clear();
       topSpacer = null;
       bottomSpacer = null;
       first = start;
@@ -85,8 +99,10 @@ export function createCueList(body, pane, makeRow) {
       }
       const created = [];
       for (let i = start; i < end; i += 1) {
-        const row = makeRow(cues[i]);
-        mounted.set(i, row);
+        const cue = cues[i];
+        const key = cueKey(cue, i);
+        const row = makeRow(cue);
+        mountedByKey.set(key, row);
         created.push([i, row]);
         fragment.append(row);
       }
@@ -100,38 +116,52 @@ export function createCueList(body, pane, makeRow) {
       return;
     }
 
-    // Remove rows that scrolled outside [start, end) without detaching rows that remain visible.
-    for (const [index, row] of mounted) {
-      if (index < start || index >= end) {
+    const desiredKeys = new Set();
+    for (let i = start; i < end; i += 1) desiredKeys.add(cueKey(cues[i], i));
+
+    // Remove rows no longer in the visible window.
+    for (const [key, row] of mountedByKey) {
+      if (!desiredKeys.has(key)) {
         row.remove();
-        mounted.delete(index);
+        mountedByKey.delete(key);
       }
     }
 
-    topSpacer = syncSpacer(topSpacer, start > 0 ? tops[start] : 0, body.firstChild);
+    const firstRowBefore = body.firstChild === topSpacer ? topSpacer?.nextSibling ?? null : body.firstChild;
+    topSpacer = syncSpacer(topSpacer, start > 0 ? tops[start] : 0, firstRowBefore);
     bottomSpacer = syncSpacer(bottomSpacer, end < cues.length ? Math.max(0, tops.at(-1) - tops[end]) : 0, null);
 
-    const created = [];
-    // Insert newly entering rows in order while keeping existing rows untouched in the DOM.
+    const toMeasure = [];
     let anchor = bottomSpacer;
     for (let i = end - 1; i >= start; i -= 1) {
-      let row = mounted.get(i);
-      if (!row) {
-        row = makeRow(cues[i]);
-        mounted.set(i, row);
-        created.push([i, row]);
+      const cue = cues[i];
+      const key = cueKey(cue, i);
+      let row = mountedByKey.get(key);
+      if (row) {
+        if (reconcile && updateRow) {
+          updateRow(row, cue);
+          toMeasure.push([i, row]);
+        }
+        if (row.nextSibling !== anchor) {
+          body.insertBefore(row, anchor);
+        }
+      } else {
+        row = makeRow(cue);
+        mountedByKey.set(key, row);
+        toMeasure.push([i, row]);
         body.insertBefore(row, anchor);
       }
       anchor = row;
     }
 
-    if (mounted.size && ![...mounted.values()].some(row => row.tabIndex === 0)) {
-      mounted.get(start).tabIndex = 0;
+    if (mountedByKey.size && ![...mountedByKey.values()].some((row) => row.tabIndex === 0)) {
+      const firstRow = mountedByKey.get(cueKey(cues[start], start));
+      if (firstRow) firstRow.tabIndex = 0;
     }
 
     first = start;
     last = end;
-    if (created.length) measureRows(created, start);
+    if (toMeasure.length) measureRows(toMeasure, start);
   }
 
   let scrollFrame = 0;
@@ -142,8 +172,41 @@ export function createCueList(body, pane, makeRow) {
       render();
     });
   }, { passive: true });
+
   return {
-    set(next) { cues = next; heights = cues.map(() => 56); rebuild(); first = last = -1; pane.scrollTop = 0; render(true); },
-    ensureCue(index) { const n = cues.findIndex(cue => cue.index === index); if (n < 0 || n >= first && n < last) return; pane.scrollTop = tops[n]; render(); }
+    set(next, { preserveScroll = false } = {}) {
+      const prevHeightByKey = new Map();
+      for (let i = 0; i < cues.length; i += 1) {
+        prevHeightByKey.set(cueKey(cues[i], i), heights[i] ?? 56);
+      }
+      const prevScrollTop = pane.scrollTop;
+      cues = next;
+      heights = cues.map((cue, i) => prevHeightByKey.get(cueKey(cue, i)) ?? 56);
+      rebuild();
+      if (preserveScroll) {
+        const maxScroll = Math.max(0, tops.at(-1) - pane.clientHeight);
+        pane.scrollTop = Math.min(prevScrollTop, maxScroll);
+        render(true, { reconcile: true });
+      } else {
+        first = last = -1;
+        pane.scrollTop = 0;
+        render(true, { reconcile: false });
+      }
+    },
+    setColSpan(nextColSpan) {
+      if (!Number.isInteger(nextColSpan) || nextColSpan < 1 || nextColSpan === colSpan) return;
+      colSpan = nextColSpan;
+      if (topSpacer?.firstElementChild) topSpacer.firstElementChild.colSpan = colSpan;
+      if (bottomSpacer?.firstElementChild) bottomSpacer.firstElementChild.colSpan = colSpan;
+    },
+    ensureCue(indexOrId) {
+      const n = cues.findIndex((cue) => cue.id === indexOrId || cue.index === indexOrId);
+      if (n < 0 || (n >= first && n < last)) return;
+      pane.scrollTop = tops[n];
+      render();
+    },
+    getRow(key) {
+      return mountedByKey.get(key) ?? null;
+    }
   };
 }

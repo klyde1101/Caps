@@ -12,7 +12,7 @@
     "start": "node src/main.js",
     "desktop": "electron .",
     "package:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-win.ps1 -Folder",
-    "package:mac": "electron-builder --mac dmg --arm64",
+    "package:mac": "electron-builder --mac dmg --arm64 --publish never",
     "runtime:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-whisperx-runtimes.ps1",
     "runtime:build:mac": "bash scripts/build-macos-runtime.sh"
   },
@@ -58,7 +58,7 @@
     },
     "mac": {
       "category": "public.app-category.video",
-      "icon": "build/caps-icon.png",
+      "icon": "build/caps-icon-mac.png",
       "target": [
         {
           "target": "dmg",

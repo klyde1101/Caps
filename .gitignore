@@ -6,7 +6,7 @@ Caps.exe
 
 # Local model files (multi-gigabyte and separately licensed)
 models/
-whisperx/
+/whisperx/
 build/uv-cache/
 build/uv-python/
 build/downloads/

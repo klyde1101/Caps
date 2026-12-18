@@ -46,14 +46,15 @@ find "${CPU_PYTHON_DIR}" -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/nu
 find "${CPU_PYTHON_DIR}" -type f -name "*.pyc" -delete 2>/dev/null || true
 
 echo "==> Bundling relocatable arm64 FFmpeg (with libass, libx264, h264_videotoolbox)"
-if ! command -v ffmpeg >/dev/null 2>&1; then
-  brew install ffmpeg
+if ! brew list --formula ffmpeg-full >/dev/null 2>&1; then
+  brew install ffmpeg-full
 fi
+FFMPEG_SRC="$(brew --prefix ffmpeg-full)/bin/ffmpeg"
 if ! command -v dylibbundler >/dev/null 2>&1; then
   brew install dylibbundler
 fi
 
-cp "$(command -v ffmpeg)" "${FFMPEG_DIR}/ffmpeg"
+cp "${FFMPEG_SRC}" "${FFMPEG_DIR}/ffmpeg"
 chmod 755 "${FFMPEG_DIR}/ffmpeg"
 mkdir -p "${FFMPEG_DIR}/lib"
 dylibbundler -od -b -x "${FFMPEG_DIR}/ffmpeg" -d "${FFMPEG_DIR}/lib" -p "@executable_path/lib/"

@@ -6,6 +6,9 @@ import { isSupportedModel, NO_MODEL } from '../model-catalog.js';
 export const IPC_CHANNELS = Object.freeze({
   GET_LEGAL_DOCUMENT: 'caps:get-legal-document',
   GET_APP_UPDATE: 'caps:get-app-update', CHECK_APP_UPDATE: 'caps:check-app-update',
+  DOWNLOAD_APP_UPDATE: 'caps:download-app-update', CANCEL_APP_UPDATE: 'caps:cancel-app-update',
+  RESTART_FOR_UPDATE: 'caps:restart-for-update', DISMISS_APP_UPDATE_NOTICE: 'caps:dismiss-app-update-notice',
+  OPEN_RELEASE_PAGE: 'caps:open-release-page',
   SET_AUTO_UPDATE: 'caps:set-auto-update', APP_UPDATE_CHANGED: 'caps:app-update-changed',
   GET_MODEL_DOWNLOADS: 'caps:get-model-downloads', INSTALL_MODEL: 'caps:install-model',
   DELETE_MODEL: 'caps:delete-model',
@@ -26,7 +29,9 @@ export const IPC_CHANNELS = Object.freeze({
   LIST_SYSTEM_FONTS: 'caps:list-system-fonts',
   SAVE_CAPTIONS: 'caps:save-captions',
   GET_DIAGNOSTICS: 'caps:get-diagnostics', GET_SETTINGS: 'caps:get-settings', SAVE_SETTINGS: 'caps:save-settings',
-  OPEN_OUTPUT_FOLDER: 'caps:open-output-folder', COPY_TEXT: 'caps:copy-text'
+  OPEN_OUTPUT_FOLDER: 'caps:open-output-folder', COPY_TEXT: 'caps:copy-text',
+  GET_MACOS_RUNTIME: 'caps:get-macos-runtime', INSTALL_MACOS_RUNTIME: 'caps:install-macos-runtime',
+  CANCEL_MACOS_RUNTIME: 'caps:cancel-macos-runtime', MACOS_RUNTIME_CHANGED: 'caps:macos-runtime-changed'
 });
 
 export const SUPPORTED_EXTENSIONS = Object.freeze([

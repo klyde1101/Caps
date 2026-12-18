@@ -30,8 +30,20 @@ const CUDA_UNAVAILABLE_PATTERNS = Object.freeze([
   /(?:cudnn|cublas)[^\r\n]*(?:not found|could not be loaded)/i
 ]);
 
+export function isPythonExecutable(executable) {
+  return /^python3?(?:\.exe)?$/i.test(basename(String(executable ?? '')));
+}
+
+export function ffmpegExecutableName(platform = process.platform) {
+  return platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+}
+
+function appRootDirectory(env = process.env) {
+  return env.CAPS_APP_ROOT || env.PORTABLE_EXECUTABLE_DIR;
+}
+
 function namedModelCandidates(model, { env = process.env } = {}) {
-  const portableDirectory = env.PORTABLE_EXECUTABLE_DIR;
+  const portableDirectory = appRootDirectory(env);
   return [...new Set([
     model === DEFAULT_MODEL ? env.CAPS_MODEL : undefined,
     portableDirectory && join(portableDirectory, 'models', model),
@@ -108,7 +120,8 @@ export async function inspectInstalledModels(resolveModel = resolveModelSelectio
 }
 
 function whisperxDirectories({ env = process.env, projectRoot = PROJECT_ROOT, execPath = process.execPath } = {}) {
-  if (env.PORTABLE_EXECUTABLE_DIR) return [join(env.PORTABLE_EXECUTABLE_DIR, 'whisperx')];
+  const appRoot = appRootDirectory(env);
+  if (appRoot) return [join(appRoot, 'whisperx')];
   if (/\.asar(?:\.unpacked)?$/i.test(projectRoot)) {
     return [resolve(dirname(execPath), 'whisperx'), resolve(projectRoot.replace(/\.asar$/i, '.asar.unpacked'), 'whisperx')];
   }
@@ -116,27 +129,37 @@ function whisperxDirectories({ env = process.env, projectRoot = PROJECT_ROOT, ex
 }
 
 export function ffmpegDirectory(options = {}) {
+  const exeName = ffmpegExecutableName(options.platform);
   const candidates = whisperxDirectories(options).map((directory) => resolve(directory, 'ffmpeg'));
-  return candidates.find((directory) => existsSync(join(directory, 'ffmpeg.exe'))) ?? candidates[0];
+  return candidates.find((directory) => existsSync(join(directory, exeName))) ?? candidates[0];
+}
+
+export function ffmpegExecutable(options = {}) {
+  return join(ffmpegDirectory(options), ffmpegExecutableName(options.platform));
 }
 
 export async function verifyFfmpeg(options = {}) {
-  const executable = join(ffmpegDirectory(options), 'ffmpeg.exe');
+  const executable = ffmpegExecutable(options);
   try {
     await (options.access ?? access)(executable, constants.X_OK);
   } catch (error) {
-    throw new CaptionJobError(ERROR_CODES.WHISPERX_NOT_FOUND, `FFmpeg was not found at ${executable}. Prepare the shared whisperx\\ffmpeg folder.`, { cause: error });
+    throw new CaptionJobError(ERROR_CODES.WHISPERX_NOT_FOUND, `FFmpeg was not found at ${executable}. Prepare the shared whisperx/ffmpeg folder.`, { cause: error });
   }
   return executable;
 }
 
-export function whisperxCandidates({ explicitPath, device, env = process.env, ...paths } = {}) {
+export function whisperxCandidates({ explicitPath, device, env = process.env, platform = process.platform, ...paths } = {}) {
   const runtimeDirectories = whisperxDirectories({ env, ...paths });
-  const candidatesFor = (kind) => runtimeDirectories.flatMap((directory) => [
-    join(directory, kind, 'python', 'python.exe'),
-    join(directory, kind, 'whisperx-standalone.exe')
-  ]);
-  const cudaCandidates = [env.CAPS_WHISPERX_CUDA, ...candidatesFor('cuda')];
+  const candidatesFor = (kind) => runtimeDirectories.flatMap((directory) => platform === 'win32'
+    ? [
+        join(directory, kind, 'python', 'python.exe'),
+        join(directory, kind, 'whisperx-standalone.exe')
+      ]
+    : [
+        join(directory, kind, 'python', 'bin', 'python3'),
+        join(directory, kind, 'python', 'bin', 'python')
+      ]);
+  const cudaCandidates = platform === 'win32' ? [env.CAPS_WHISPERX_CUDA, ...candidatesFor('cuda')] : [];
   const cpuCandidates = [env.CAPS_WHISPERX_CPU, ...candidatesFor('cpu')];
   const specialized = device === 'cuda'
     ? [...cudaCandidates, ...cpuCandidates]
@@ -147,14 +170,19 @@ export function whisperxCandidates({ explicitPath, device, env = process.env, ..
     explicitPath,
     ...specialized,
     env.CAPS_WHISPERX,
-    ...runtimeDirectories.map((directory) => join(directory, 'whisperx-standalone.exe'))
+    ...(platform === 'win32' ? runtimeDirectories.map((directory) => join(directory, 'whisperx-standalone.exe')) : [])
   ].filter(Boolean))];
 }
 
 export async function inspectWhisperxRuntime(executable, dependencies = {}) {
   const loadFile = dependencies.readFile ?? readFile;
-  const versionPaths = basename(executable).toLowerCase() === 'python.exe'
-    ? [join(dirname(executable), 'Lib', 'site-packages', 'torch', 'version.py')]
+  const versionPaths = isPythonExecutable(executable)
+    ? [
+        join(dirname(executable), 'Lib', 'site-packages', 'torch', 'version.py'),
+        join(dirname(executable), '..', 'lib', 'python3.12', 'site-packages', 'torch', 'version.py'),
+        join(dirname(executable), '..', 'lib', 'python3.11', 'site-packages', 'torch', 'version.py'),
+        join(dirname(executable), '..', 'lib', 'python3.13', 'site-packages', 'torch', 'version.py')
+      ]
     : [join(dirname(executable), '_internal', 'torch', 'version.py')];
   for (const versionPath of versionPaths) try {
     const contents = await loadFile(versionPath, 'utf8');
@@ -226,8 +254,8 @@ export function buildWhisperxArgs(inputPath, outputDir, options = {}) {
   if (!inputPaths.length) throw new CaptionJobError(ERROR_CODES.INVALID_INPUT, 'At least one media input is required.');
   const args = [...inputPaths, '--language', language, '--model', model, '--output_dir', outputDir, '--output_format', 'srt', '--highlight_words', 'True', '--print_progress', 'True', '--batch_size', '4'];
   if (inspectModel(model).type === 'path') {
-    const modelsDirectory = process.env.PORTABLE_EXECUTABLE_DIR
-      ? join(process.env.PORTABLE_EXECUTABLE_DIR, 'models') : MODELS_DIRECTORY;
+    const appRoot = appRootDirectory(process.env);
+    const modelsDirectory = appRoot ? join(appRoot, 'models') : MODELS_DIRECTORY;
     args.push('--model_dir', join(modelsDirectory, 'alignment'), '--model_cache_only', 'True');
   }
   // Omitting --device lets WhisperX safely choose CUDA when PyTorch detects it,
@@ -310,10 +338,10 @@ export function runWhisperxProcess(executable, args, options = {}) {
     }
     let child;
     try {
-      const bundledPython = basename(executable).toLowerCase() === 'python.exe';
+      const bundledPython = isPythonExecutable(executable);
       const commandArgs = bundledPython ? ['-u', '-c', options.bootstrapSource ?? PYTHON_BOOTSTRAP, ...args] : args;
       const runtimeDirectory = dirname(executable);
-      const portableDirectory = env.PORTABLE_EXECUTABLE_DIR ?? PROJECT_ROOT;
+      const portableDirectory = appRootDirectory(env) ?? PROJECT_ROOT;
       const pathKeys = Object.keys(env).filter((key) => platform === 'win32' ? key.toUpperCase() === 'PATH' : key === 'PATH');
       const environment = {
         ...env,
@@ -353,7 +381,7 @@ export function runWhisperxProcess(executable, args, options = {}) {
     if (child.exitCode !== null && child.exitCode !== undefined || child.signalCode !== null && child.signalCode !== undefined) {
       markChildClosed();
     }
-    const bundledProgress = basename(executable).toLowerCase() === 'python.exe';
+    const bundledProgress = isPythonExecutable(executable);
     const parseFileProgress = createTranscriptionProgressParser(onProgress);
     const finish = (action, value) => {
       if (settled) return;

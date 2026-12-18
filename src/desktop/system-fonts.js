@@ -27,9 +27,47 @@ export function parseFontList(output, fallback = KARAOKE_FONTS) {
   return names;
 }
 
-export async function listSystemFonts({ force = false, runner = execFile } = {}) {
+export function parseMacOsFontsJson(output, fallback = KARAOKE_FONTS) {
+  try {
+    const parsed = JSON.parse(String(output ?? ''));
+    const entries = Array.isArray(parsed?.SPFontsDataType) ? parsed.SPFontsDataType : [];
+    const families = [];
+    for (const entry of entries) {
+      if (typeof entry?.family === 'string') families.push(entry.family);
+      if (Array.isArray(entry?.typefaces)) {
+        for (const face of entry.typefaces) {
+          if (typeof face?.family === 'string') families.push(face.family);
+        }
+      }
+    }
+    return parseFontList(families.join('\n'), fallback);
+  } catch {
+    return [...fallback];
+  }
+}
+
+export async function listSystemFonts({ force = false, runner = execFile, platform = process.platform } = {}) {
   if (!force && cachedFonts) return cachedFonts;
-  if (process.platform !== 'win32') {
+  if (platform === 'darwin') {
+    try {
+      const stdout = await new Promise((resolve, reject) => {
+        runner(
+          '/usr/sbin/system_profiler',
+          ['SPFontsDataType', '-json'],
+          { timeout: 8000, maxBuffer: 8 * 1024 * 1024 },
+          (error, out) => {
+            if (error) reject(error);
+            else resolve(out);
+          }
+        );
+      });
+      cachedFonts = parseMacOsFontsJson(stdout);
+      return cachedFonts;
+    } catch {
+      return [...KARAOKE_FONTS];
+    }
+  }
+  if (platform !== 'win32') {
     cachedFonts = [...KARAOKE_FONTS];
     return cachedFonts;
   }

@@ -1458,6 +1458,10 @@ $('#preview-search').addEventListener('input', (event) => {
   previewSearchTimer = setTimeout(() => { previewOffset = 0; renderPreview(lastResult, event.target.value, 0); }, 150);
 });
 $('#open-model-settings').addEventListener('click', () => { openSettings(true); settingsNavigation.open('model', $('#open-model-settings')); });
+$('#update-pill')?.addEventListener('click', () => {
+  openSettings(true);
+  settingsNavigation.open('updates', $('#update-pill'));
+});
 $('#runtime-pill').addEventListener('click', () => {
   const needsModel = !settings.model || settings.model === NO_MODEL || !modelInstalled(settings.model, environmentDiagnostics, downloadSnapshot);
   openSettings(true);

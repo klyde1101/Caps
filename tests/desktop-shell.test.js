@@ -453,7 +453,7 @@ test('desktop and renderer expose the bulk caption workflow', async () => {
   assert.match(main, /app\.setAppUserModelId\(APP_ID\)/);
   assert.match(main, /const APP_ID = 'com\.caps\.desktop'/);
   assert.match(main, /PORTABLE_EXECUTABLE_DIR/);
-  assert.match(main, /app\.isPackaged \? dirname\(process\.execPath\)/);
+  assert.match(main, /app\.isPackaged \?.*dirname\(process\.execPath\)/);
   assert.match(main, /app\.setPath\('userData', join\(runtimeDirectory, 'data'\)\)/);
   assert.match(html, /id="file-list"/);
   assert.match(html, /class="mode-card"/);

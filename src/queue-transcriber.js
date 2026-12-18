@@ -4,16 +4,16 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { defaultModel } from './transcription-runner.js';
-import { findWhisperxRuntime, resolveModelSelection, runWhisperxProcess, validateModelSelection } from './whisperx-runner.js';
+import { findWhisperxRuntime, isPythonExecutable, resolveModelSelection, runWhisperxProcess, validateModelSelection } from './whisperx-runner.js';
 import { CaptionJobError, ERROR_CODES, cancelledError } from './errors.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const BOOTSTRAP = readFileSync(new URL('./transcription-worker.py', import.meta.url), 'utf8');
 
 export async function createWorker(options = {}) {
-  const root = process.env.PORTABLE_EXECUTABLE_DIR ?? ROOT;
+  const root = process.env.CAPS_APP_ROOT ?? process.env.PORTABLE_EXECUTABLE_DIR ?? ROOT;
   const runtime = await (options.findRuntime ?? findWhisperxRuntime)({ explicitPath: options.whisperxPath, device: options.device });
-  if (basename(runtime.executable).toLowerCase() !== 'python.exe') {
+  if (!isPythonExecutable(runtime.executable)) {
     throw new CaptionJobError(ERROR_CODES.WHISPERX_NOT_FOUND, 'Queue transcription requires the bundled Python runtime.');
   }
   if (options.signal?.aborted) throw cancelledError(options.signal.reason);

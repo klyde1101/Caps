@@ -1,6 +1,6 @@
 {
   "name": "caps",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -12,7 +12,9 @@
     "start": "node src/main.js",
     "desktop": "electron .",
     "package:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/package-win.ps1 -Folder",
-    "runtime:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-whisperx-runtimes.ps1"
+    "package:mac": "electron-builder --mac dmg --arm64",
+    "runtime:build": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-whisperx-runtimes.ps1",
+    "runtime:build:mac": "bash scripts/build-macos-runtime.sh"
   },
   "engines": {
     "node": ">=20"
@@ -53,6 +55,36 @@
       "requestExecutionLevel": "user",
       "useZip": true,
       "splashImage": "build/caps-launch-splash.bmp"
+    },
+    "mac": {
+      "category": "public.app-category.video",
+      "icon": "build/caps-icon.png",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "Caps-${version}-${arch}.${ext}",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false
+    },
+    "dmg": {
+      "title": "Caps ${version}",
+      "contents": [
+        {
+          "x": 140,
+          "y": 170
+        },
+        {
+          "x": 400,
+          "y": 170,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
     }
   }
 }

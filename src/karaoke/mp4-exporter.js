@@ -7,7 +7,7 @@ import { constants } from 'node:fs';
 import { access, lstat, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
-import { ffmpegDirectory, terminateProcessTree } from '../whisperx-runner.js';
+import { ffmpegExecutable, terminateProcessTree } from '../whisperx-runner.js';
 import { mediaDuration } from '../media-duration.js';
 import { CaptionJobError, ERROR_CODES, cancelledError } from '../errors.js';
 import { generateKaraokeAss } from './ass-generator.js';
@@ -25,11 +25,19 @@ const NVENC_FAILURE_PATTERNS = [
   /^(?:cu\w+\([^)]*\) failed\s*(?:->|:)\s*)?CUDA_ERROR_[A-Z0-9_]+\b/i
 ];
 
-function findNvencFailure(stderr) {
+const VIDEOTOOLBOX_FAILURE_PATTERNS = [
+  /^Unknown encoder ['"]h264_videotoolbox['"]/i,
+  /Error: cannot create compression session/i,
+  /Error initializing output stream.*h264_videotoolbox/i,
+  /VTCompressionSession/i
+];
+
+function findHardwareEncoderFailure(encoder, stderr) {
+  const patterns = encoder === 'h264_videotoolbox' ? VIDEOTOOLBOX_FAILURE_PATTERNS : NVENC_FAILURE_PATTERNS;
   return stderr.split(/\r?\n/).find(line => {
     // Match the diagnostic itself. Encoder names can also appear in unrelated error context.
     const diagnostic = line.trimStart().replace(/^(?:\[[^\]]+\][ \t]*)+/, '');
-    return NVENC_FAILURE_PATTERNS.some(pattern => pattern.test(diagnostic));
+    return patterns.some(pattern => pattern.test(diagnostic));
   });
 }
 
@@ -103,7 +111,8 @@ export async function exportKaraokeMp4({
   const assPath = join(tempDir, 'karaoke.ass');
   const tempOutputPath = join(dirname(outputPath), `.${basename(outputPath)}.${process.pid}-${randomUUID()}.tmp.mp4`);
 
-  const ffmpeg = dependencies.ffmpeg ?? join(ffmpegDirectory(), 'ffmpeg.exe');
+  const platform = dependencies.platform ?? process.platform;
+  const ffmpeg = dependencies.ffmpeg ?? ffmpegExecutable({ platform });
   const startProcess = dependencies.spawn ?? spawn;
   const terminate = dependencies.terminate ?? terminateProcessTree;
 
@@ -128,6 +137,8 @@ export async function exportKaraokeMp4({
       if (encoder === 'h264_nvenc') {
         args.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '18', '-b:v', '0', '-pix_fmt', 'yuv420p');
         if (Number.isInteger(deviceIndex) && deviceIndex >= 0) args.push('-gpu', String(deviceIndex));
+      } else if (encoder === 'h264_videotoolbox') {
+        args.push('-c:v', 'h264_videotoolbox', '-q:v', '65', '-pix_fmt', 'yuv420p');
       } else {
         args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p');
       }
@@ -206,24 +217,27 @@ export async function exportKaraokeMp4({
           finish();
           return;
         }
-        const nvencFailure = encoder === 'h264_nvenc' ? findNvencFailure(stderrTail) : undefined;
-        const errorCode = nvencFailure ? ERROR_CODES.CUDA_UNAVAILABLE : ERROR_CODES.OUTPUT_UNWRITABLE;
-        finish(new CaptionJobError(errorCode, `Karaoke video export failed (FFmpeg exit ${code}). ${nvencFailure ?? stderrTail.slice(-600)}`));
+        const hwFailure = (encoder === 'h264_nvenc' || encoder === 'h264_videotoolbox')
+          ? findHardwareEncoderFailure(encoder, stderrTail)
+          : undefined;
+        const errorCode = hwFailure ? ERROR_CODES.CUDA_UNAVAILABLE : ERROR_CODES.OUTPUT_UNWRITABLE;
+        finish(new CaptionJobError(errorCode, `Karaoke video export failed (FFmpeg exit ${code}). ${hwFailure ?? stderrTail.slice(-600)}`));
       });
     });
 
     onProgress({ percent: 0, seconds: 0, durationSeconds: totalDuration });
 
     const useGpu = device === 'cuda' || device === 'auto';
-    let encoder = useGpu ? 'h264_nvenc' : 'libx264';
+    let encoder = useGpu ? (platform === 'darwin' ? 'h264_videotoolbox' : 'h264_nvenc') : 'libx264';
     try {
       await runFfmpeg(encoder);
     } catch (error) {
-      if (signal?.aborted || error?.code !== ERROR_CODES.CUDA_UNAVAILABLE) throw error;
-      if (device === 'cuda') {
+      if (signal?.aborted || (error?.code !== ERROR_CODES.CUDA_UNAVAILABLE && encoder !== 'h264_videotoolbox')) throw error;
+      if (device === 'cuda' && platform !== 'darwin') {
         throw new CaptionJobError(ERROR_CODES.CUDA_UNAVAILABLE, 'GPU video encoding (NVENC) failed. Switch to Automatic or CPU in Settings, or update your NVIDIA driver.', { cause: error });
       }
-      onLog({ message: 'GPU video encoding (NVENC) unavailable; falling back to CPU (libx264).\n', stream: 'stderr' });
+      const hwLabel = encoder === 'h264_videotoolbox' ? 'VideoToolbox' : 'NVENC';
+      onLog({ message: `Hardware video encoding (${hwLabel}) unavailable; falling back to CPU (libx264).\n`, stream: 'stderr' });
       await rm(tempOutputPath, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
       encoder = 'libx264';
       await runFfmpeg(encoder);

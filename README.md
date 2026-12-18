@@ -1,8 +1,8 @@
 # Caps
 
-Offline Windows caption editing and generation using WhisperX. Supported models: Large v3 Turbo and Small. Retired Canary code and Smart Mode tools/instructions are archived under docs/archive, outside the active application path.
+Offline Windows and macOS (Apple Silicon) caption editing and generation using WhisperX. Supported models: Large v3 Turbo and Small. Retired Canary code and Smart Mode tools/instructions are archived under docs/archive, outside the active application path.
 
-Download and run the Windows **Setup-x64.exe** from [GitHub Releases](https://github.com/klyde1101/Caps/releases). Setup downloads and verifies its runtime data automatically and adds Caps to the Start menu. The numbered Runtime ZIP files are installer support data; users only need to download Setup. On first use, download a speech model in Settings; Caps also installs the shared speech resources before generation. No separate portable distribution is offered.
+Download and run the Windows **Setup-x64.exe** or macOS **Caps-\<version\>-arm64.dmg** from [GitHub Releases](https://github.com/klyde1101/Caps/releases). Setup downloads and verifies its runtime data automatically and adds Caps to the Start menu. On macOS, drag **Caps.app** to `/Applications`; on first launch, Caps downloads and SHA-256 verifies the Apple Silicon WhisperX runtime and FFmpeg into `~/Library/Application Support/Caps/`. Because macOS builds are currently ad-hoc signed, if Gatekeeper blocks first launch, allow Caps in **System Settings > Privacy & Security** or run `xattr -cr /Applications/Caps.app`. On first use, download a speech model in Settings; Caps also installs the shared speech resources before generation. No separate portable distribution is offered.
 
 ## Distribution layout
 

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, nativeTheme } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, shell, nativeTheme } from 'electron';
 import { readFile, stat } from 'node:fs/promises';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
@@ -10,7 +10,8 @@ import { createJobEventForwarder } from './job-event-forwarder.js';
 import { JobController } from './job-controller.js';
 import { createPreviewStore } from './preview-store.js';
 import { createMediaPreview } from './media-preview.js';
-import { ffmpegDirectory } from '../whisperx-runner.js';
+import { ffmpegExecutable } from '../whisperx-runner.js';
+import { MacosRuntimeManager } from './macos-runtime-manager.js';
 import { createKaraokeTemplateStore, createSettingsStore } from './settings-store.js';
 import { createSplashWindowOptions, createWindowOptions, SECURITY_WEB_PREFERENCES } from './window-config.js';
 import { prepareOutput } from './output-safeguards.js';
@@ -31,11 +32,13 @@ const APP_ID = 'com.caps.desktop';
 const debugTimingEnabled = process.env.CAPS_DEBUG_TIMING === '1';
 const startupStarted = debugTimingEnabled ? performance.now() : 0;
 const MAX_SRT_BYTES = 50 * 1024 * 1024;
-app.setAppUserModelId(APP_ID);
+if (process.platform === 'win32') app.setAppUserModelId(APP_ID);
 nativeTheme.themeSource = 'dark';
-const runtimeDirectory = process.env.PORTABLE_EXECUTABLE_DIR || (app.isPackaged ? dirname(process.execPath) : undefined);
+const runtimeDirectory = process.env.PORTABLE_EXECUTABLE_DIR
+  || (app.isPackaged ? (process.platform === 'darwin' ? app.getPath('userData') : dirname(process.execPath)) : undefined);
 if (runtimeDirectory) {
-  app.setPath('userData', join(runtimeDirectory, 'data'));
+  process.env.CAPS_APP_ROOT = runtimeDirectory;
+  if (process.platform !== 'darwin') app.setPath('userData', join(runtimeDirectory, 'data'));
 }
 // One writer per installation for settings, downloads and queued app updates.
 if (!app.requestSingleInstanceLock()) app.exit(0);
@@ -60,7 +63,7 @@ const rendererPath = join(desktopDirectory, 'renderer', 'index.html');
 const rendererUrl = pathToFileURL(rendererPath).href;
 const previews = createPreviewStore();
 const mediaPreviews = createMediaPreview({ root: runtimeDirectory || resolve(desktopDirectory, '../..'),
-  inputForToken: token => previews.input(token), ffmpeg: join(ffmpegDirectory(), 'ffmpeg.exe') });
+  inputForToken: token => previews.input(token), ffmpeg: ffmpegExecutable() });
 let activeKaraokeExport;
 const warmTranscribers = createWarmTranscriberPool();
 const jobs = new JobController(async (request) => {
@@ -83,12 +86,28 @@ let diagnosticsCache;
 let diagnosticsPromise;
 let downloadShutdownComplete = false;
 let updateLaunchComplete = false;
+let relaunchAfterUpdate = false;
 let downloadsReady = Promise.resolve();
 let admittingJobs = 0;
 const installedDownloadIds = new Set();
-const appUpdates = new AppUpdates({ root: runtimeDirectory || process.cwd(), version: app.getVersion(),
-  enabled: app.isPackaged && process.platform === 'win32' && Boolean(process.env.PORTABLE_EXECUTABLE_DIR)
-    && /^dist[\\/]app-[a-f0-9]{24}[\\/]Caps\.exe$/i.test(relative(runtimeDirectory, process.execPath)),
+const macosRuntime = new MacosRuntimeManager({
+  root: runtimeDirectory || resolve(desktopDirectory, '../..'),
+  version: app.getVersion(),
+  onChange(snapshot) {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.MACOS_RUNTIME_CHANGED, snapshot);
+  }
+});
+const packagedRuntimeMatch = runtimeDirectory
+  ? relative(runtimeDirectory, process.execPath).replace(/\\/g, '/').match(/^(dist\/app-[a-f0-9]{24})\/Caps\.exe$/i)
+  : null;
+const isWinInstalledUpdater = app.isPackaged && process.platform === 'win32' && Boolean(process.env.PORTABLE_EXECUTABLE_DIR) && Boolean(packagedRuntimeMatch);
+const isMacPackagedUpdater = app.isPackaged && process.platform === 'darwin';
+const appUpdates = new AppUpdates({
+  root: runtimeDirectory || process.cwd(),
+  version: app.getVersion(),
+  enabled: isWinInstalledUpdater || isMacPackagedUpdater,
+  linkOnly: isMacPackagedUpdater,
+  currentRuntimeDirectory: packagedRuntimeMatch?.[1],
   onChange(snapshot) {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IPC_CHANNELS.APP_UPDATE_CHANGED, snapshot);
   }
@@ -222,10 +241,31 @@ async function scheduleEnginePrewarm() {
 function registerIpcHandlers(settings, karaokeTemplates) {
   ipcMain.handle(IPC_CHANNELS.GET_LEGAL_DOCUMENT, safeHandler(async (_event, id) => readLegalDocument(id)));
   ipcMain.handle(IPC_CHANNELS.GET_APP_UPDATE, safeHandler(async () => appUpdates.snapshot()));
-  ipcMain.handle(IPC_CHANNELS.CHECK_APP_UPDATE, safeHandler(async () => appUpdates.check()));
+  ipcMain.handle(IPC_CHANNELS.CHECK_APP_UPDATE, safeHandler(async () => appUpdates.check({ manual: true })));
+  ipcMain.handle(IPC_CHANNELS.DOWNLOAD_APP_UPDATE, safeHandler(async () => appUpdates.download()));
+  ipcMain.handle(IPC_CHANNELS.CANCEL_APP_UPDATE, safeHandler(async () => appUpdates.cancelDownload()));
+  ipcMain.handle(IPC_CHANNELS.DISMISS_APP_UPDATE_NOTICE, safeHandler(async () => appUpdates.dismissNotice()));
+  ipcMain.handle(IPC_CHANNELS.OPEN_RELEASE_PAGE, safeHandler(async (_event, value) => {
+    const candidate = typeof value === 'string' && value.trim() ? value : 'https://github.com/klyde1101/Caps/releases';
+    const url = new URL(candidate);
+    if (url.protocol !== 'https:' || url.hostname !== 'github.com' || url.username || url.password || url.port ||
+        !url.pathname.startsWith('/klyde1101/Caps/releases')) {
+      throw new DesktopRequestError('INVALID_REQUEST', 'Unsupported release page address.');
+    }
+    await shell.openExternal(url.href);
+    return { opened: true };
+  }));
+  ipcMain.handle(IPC_CHANNELS.RESTART_FOR_UPDATE, safeHandler(async () => {
+    if (!appUpdates.pending) throw new DesktopRequestError('NO_UPDATE_READY', 'No downloaded update is ready to install.');
+    if (!mainWindow || mainWindow.isDestroyed()) return { restarting: false };
+    relaunchAfterUpdate = true;
+    mainWindow.close();
+    return { restarting: true };
+  }));
   ipcMain.handle(IPC_CHANNELS.SET_AUTO_UPDATE, safeHandler(async (_event, automatic) => {
+    if (!automatic) relaunchAfterUpdate = false;
     const snapshot = await appUpdates.setAutomatic(automatic);
-    if (automatic) void appUpdates.check();
+    if (automatic) void appUpdates.check({ manual: false });
     return snapshot;
   }));
   ipcMain.handle(IPC_CHANNELS.CREATE_MEDIA_PREVIEW, safeHandler(async (event, token) =>
@@ -439,6 +479,21 @@ function registerIpcHandlers(settings, karaokeTemplates) {
     clipboard.writeText(value);
     return true;
   }));
+  ipcMain.handle(IPC_CHANNELS.GET_MACOS_RUNTIME, safeHandler(async () => {
+    if (process.platform !== 'darwin') return { state: 'ready', percent: 100, message: 'Ready.' };
+    await macosRuntime.checkReady();
+    return macosRuntime.snapshot();
+  }));
+  ipcMain.handle(IPC_CHANNELS.INSTALL_MACOS_RUNTIME, safeHandler(async () => {
+    if (process.platform !== 'darwin') return { state: 'ready', percent: 100, message: 'Ready.' };
+    const result = await macosRuntime.install();
+    if (result.state === 'ready') {
+      diagnosticsCache = undefined;
+      void scheduleEnginePrewarm();
+    }
+    return result;
+  }));
+  ipcMain.handle(IPC_CHANNELS.CANCEL_MACOS_RUNTIME, safeHandler(() => macosRuntime.cancel()));
   ipcMain.handle(IPC_CHANNELS.GET_DIAGNOSTICS, safeHandler(async (_event, force = false) => {
     if (typeof force !== 'boolean') throw Object.assign(new Error('Invalid diagnostics request.'), { code: 'INVALID_REQUEST' });
     return getDiagnostics(settings, force);
@@ -462,12 +517,55 @@ function createSplashWindow() {
   });
 }
 
+function installMacosMenu() {
+  if (process.platform !== 'darwin') return;
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    {
+      label: app.name,
+      submenu: [
+        { role: 'about' },
+        { type: 'separator' },
+        { role: 'services' },
+        { type: 'separator' },
+        { role: 'hide' },
+        { role: 'hideOthers' },
+        { role: 'unhide' },
+        { type: 'separator' },
+        { role: 'quit' }
+      ]
+    },
+    {
+      label: 'Edit',
+      submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' }
+      ]
+    },
+    {
+      label: 'Window',
+      submenu: [
+        { role: 'minimize' },
+        { role: 'zoom' },
+        { type: 'separator' },
+        { role: 'front' },
+        { role: 'close' }
+      ]
+    }
+  ]));
+}
+
 function createWindow() {
-  mainWindow = new BrowserWindow({ ...WINDOW_OPTIONS, icon: join(desktopDirectory, '../../build/caps-icon.ico') });
+  const iconFile = process.platform === 'win32' ? 'caps-icon.ico' : 'caps-icon.png';
+  mainWindow = new BrowserWindow({ ...WINDOW_OPTIONS, icon: join(desktopDirectory, '../../build', iconFile) });
   protectRendererFromFraming(mainWindow.webContents.session, rendererUrl);
   mainWindow.webContents.on('did-fail-load', (_event, code, description) => startupLog('page-load-failed', code + ' ' + description));
   mainWindow.webContents.on('render-process-gone', (_event, details) => startupLog('renderer-gone', JSON.stringify(details)));
-  mainWindow.removeMenu();
+  if (process.platform !== 'darwin') mainWindow.removeMenu();
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'https://github.com/klyde1101' || url === 'https://github.com/klyde1101/Caps') void shell.openExternal(url);
     return { action: 'deny' };
@@ -499,15 +597,20 @@ function createWindow() {
     });
   });
   protectWindowClose(mainWindow, { jobs,
-    confirmCancel: () => dialog.showMessageBoxSync(mainWindow, {
-      type: 'warning',
-      buttons: ['Keep Processing', 'Cancel Job and Exit'],
-      defaultId: 0,
-      cancelId: 0,
-      message: 'A caption job is still running.',
-      detail: 'Closing Caps will cancel the active transcription.'
-    }) === 1,
+    confirmCancel: () => {
+      const confirmed = dialog.showMessageBoxSync(mainWindow, {
+        type: 'warning',
+        buttons: ['Keep Processing', 'Cancel Job and Exit'],
+        defaultId: 0,
+        cancelId: 0,
+        message: 'A caption job is still running.',
+        detail: 'Closing Caps will cancel the active transcription.'
+      }) === 1;
+      if (!confirmed) relaunchAfterUpdate = false;
+      return confirmed;
+    },
     onError: error => {
+      relaunchAfterUpdate = false;
       startupLog('job-cancel-on-exit-failed', error);
       dialog.showErrorBox('Caps could not close', 'The caption job could not be stopped. Your window remains open. Try again.');
     }
@@ -516,6 +619,7 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  installMacosMenu();
   void createSplashWindow();
   void mediaPreviews.prune({ removePartials: true }).catch(() => {});
   downloadsReady = modelDownloads.initialize().catch(error => startupLog('download-state-failed', error));
@@ -524,7 +628,7 @@ app.whenReady().then(async () => {
   registerIpcHandlers(settingsStore, createKaraokeTemplateStore(userData));
   createWindow();
   void appUpdates.initialize().then(() => {
-    const check = () => { if (appUpdates.snapshot().automatic) void appUpdates.check(); };
+    const check = () => { if (appUpdates.snapshot().automatic) void appUpdates.check({ manual: false }); };
     updateTimer = setTimeout(check, 15000); updateTimer.unref();
     updateInterval = setInterval(check, 6 * 60 * 60 * 1000); updateInterval.unref();
   });
@@ -542,7 +646,7 @@ app.on('will-quit', (event) => {
   if (downloadShutdownComplete) {
     if (updateLaunchComplete) return;
     event.preventDefault();
-    void appUpdates.applyOnExit().catch(error => startupLog('update-launch-failed', error))
+    void appUpdates.applyOnExit({ relaunch: relaunchAfterUpdate }).catch(error => startupLog('update-launch-failed', error))
       .finally(() => { updateLaunchComplete = true; app.quit(); });
     return;
   }

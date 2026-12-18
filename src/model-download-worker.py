@@ -54,10 +54,24 @@ def watch_parent(pid):
         time.sleep(.5)
 
 
+def _map_resource_destination(root, name):
+    if os.name != 'nt':
+        if name.startswith('whisperx/cuda/'):
+            return None
+        win_prefix = 'whisperx/cpu/python/Lib/site-packages/'
+        if name.startswith(win_prefix):
+            py_ver = f'python{sys.version_info.major}.{sys.version_info.minor}'
+            mapped = f'whisperx/cpu/python/lib/{py_ver}/site-packages/' + name[len(win_prefix):]
+            return (root / mapped).resolve()
+    return (root / name).resolve()
+
+
 def ensure_speech_resources(root, manifest, staging):
     missing = {}
     for name, expected in manifest['files'].items():
-        target = (root / name).resolve()
+        target = _map_resource_destination(root, name)
+        if target is None:
+            continue
         if not target.is_relative_to(root):
             raise ValueError('Invalid resource path')
         if target.is_file():

@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AppUpdates, compareVersions, selectRelease, validateAssetUrl, validateUpdateManifest } from '../src/desktop/app-updates.js';
+import { AppUpdates, compareVersions, sanitizeReleaseNotes, selectRelease, validateAssetUrl, validateUpdateManifest } from '../src/desktop/app-updates.js';
+import { formatBytes, mountUpdatesAndLegal } from '../src/desktop/renderer/updates-legal.js';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 const urlFor = name => `https://github.com/klyde1101/Caps/releases/download/v1.0.1/${name}`;
@@ -227,4 +229,325 @@ test('turning automatic updates off clears an already downloaded update without 
     await updates.setAutomatic(false);
     assert.equal(updates.pending, undefined); assert.equal(updates.snapshot().state, 'idle');
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('manual check when automatic is off stops at available with sanitized release notes and waits for explicit download', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-update-manual-'));
+  try {
+    const base = fixture();
+    base.release.body = '## Highlights\n- **Faster** captions with <script>alert(1)</script> [details](https://example.test)\n';
+    base.release.published_at = '2026-12-01T10:00:00Z';
+    base.release.html_url = 'https://github.com/klyde1101/Caps/releases/tag/v1.0.1';
+    const updates = new AppUpdates({ root, version: '1.0.0', fetchImpl: base.fetchImpl });
+    await updates.initialize();
+    await updates.setAutomatic(false);
+
+    const checked = await updates.check({ manual: true });
+    assert.equal(checked.state, 'available');
+    assert.equal(checked.availableVersion, '1.0.1');
+    assert.equal(checked.releaseUrl, 'https://github.com/klyde1101/Caps/releases/tag/v1.0.1');
+    assert.equal(checked.publishedAt, '2026-12-01T10:00:00Z');
+    assert.equal(checked.bytesTotal, base.manifest.size);
+    assert.ok(checked.releaseNotes.includes('Highlights'));
+    assert.ok(checked.releaseNotes.includes('Faster captions'));
+    assert.ok(!checked.releaseNotes.includes('<script>'));
+    assert.equal(base.requests.length, 2, 'should fetch release list and manifest, not the archive yet');
+    assert.equal(updates.pending, undefined);
+
+    const downloaded = await updates.download();
+    assert.equal(downloaded.state, 'ready');
+    assert.equal(base.requests.length, 3);
+    assert.ok(updates.pending);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('cancelDownload aborts an active download and returns to available state', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-update-cancel-'));
+  try {
+    const base = fixture();
+    let startedDownload;
+    const downloadStarted = new Promise(resolve => { startedDownload = resolve; });
+    const fetchImpl = async (url, options) => {
+      if (url.endsWith('.zip')) {
+        startedDownload();
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(new Uint8Array([1, 2, 3]));
+            options.signal.addEventListener('abort', () => controller.error(Object.assign(new Error('Aborted'), { name: 'AbortError' })));
+          }
+        }));
+      }
+      return base.fetchImpl(url, options);
+    };
+    const updates = new AppUpdates({ root, version: '1.0.0', fetchImpl });
+    await updates.initialize();
+    await updates.setAutomatic(false);
+    await updates.check({ manual: true });
+    const pendingDownload = updates.download();
+    await downloadStarted;
+    const cancelled = await updates.cancelDownload();
+    await pendingDownload;
+    assert.equal(cancelled.state, 'available');
+    assert.match(cancelled.message, /cancelled/i);
+    assert.equal(updates.pending, undefined);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('ETag caching sends If-None-Match and reuses cached releases on 304 Not Modified', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-update-etag-'));
+  try {
+    const seenHeaders = [];
+    const fetchImpl = async (_url, options) => {
+      seenHeaders.push(options.headers['If-None-Match']);
+      if (options.headers['If-None-Match'] === '"v1-etag"') {
+        return new Response(null, { status: 304 });
+      }
+      return new Response(JSON.stringify([{ tag_name: 'v1.0.0', draft: false, prerelease: false, assets: [] }]), {
+        status: 200,
+        headers: { ETag: '"v1-etag"' }
+      });
+    };
+    const updates = new AppUpdates({ root, version: '1.0.0', fetchImpl, now: () => '2026-12-18T12:00:00.000Z' });
+    await updates.initialize();
+    const first = await updates.check({ manual: true });
+    assert.equal(first.state, 'current');
+    assert.equal(first.lastCheckedAt, '2026-12-18T12:00:00.000Z');
+    const second = await updates.check({ manual: true });
+    assert.equal(second.state, 'current');
+    assert.deepEqual(seenHeaders, [undefined, '"v1-etag"']);
+
+    // Persisted cache survives restart.
+    const reopened = new AppUpdates({ root, version: '1.0.0', fetchImpl });
+    await reopened.initialize();
+    assert.equal(reopened.snapshot().lastCheckedAt, '2026-12-18T12:00:00.000Z');
+    await reopened.check({ manual: true });
+    assert.equal(seenHeaders[2], '"v1-etag"');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('background check failures stay quiet in backgroundError while manual checks set error state', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-update-offline-'));
+  try {
+    const fetchImpl = async () => { throw new TypeError('fetch failed'); };
+    const updates = new AppUpdates({ root, version: '1.0.0', fetchImpl });
+    await updates.initialize();
+    const bg = await updates.check({ manual: false });
+    assert.equal(bg.state, 'idle');
+    assert.match(bg.backgroundError, /fetch failed/);
+
+    const manual = await updates.check({ manual: true });
+    assert.equal(manual.state, 'error');
+    assert.equal(manual.backgroundError, undefined);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('transient download failures retry automatically while checksum mismatches fail immediately', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-update-retry-'));
+  try {
+    const base = fixture();
+    let zipAttempts = 0;
+    const fetchImpl = async (url, options) => {
+      if (url.endsWith('.zip')) {
+        zipAttempts++;
+        if (zipAttempts === 1) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+      }
+      return base.fetchImpl(url, options);
+    };
+    const updates = new AppUpdates({ root, version: '1.0.0', fetchImpl, downloadRetryDelays: [0, 0] });
+    const res = await updates.check({ manual: true });
+    assert.equal(res.state, 'ready');
+    assert.equal(zipAttempts, 2);
+
+    // Corrupt archive must NOT retry.
+    const corruptBase = fixture({ corrupt: true });
+    let corruptAttempts = 0;
+    const corruptUpdates = new AppUpdates({
+      root, version: '1.0.0', downloadRetryDelays: [0, 0],
+      fetchImpl: async (url, options) => {
+        if (url.endsWith('.zip')) corruptAttempts++;
+        return corruptBase.fetchImpl(url, options);
+      }
+    });
+    const bad = await corruptUpdates.check({ manual: true });
+    assert.equal(bad.state, 'error');
+    assert.equal(corruptAttempts, 1);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('full-installer-only releases set requiresFullInstaller and releaseUrl', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-update-full-'));
+  try {
+    const release = {
+      tag_name: 'v2.0.0', draft: false, prerelease: false,
+      html_url: 'https://github.com/klyde1101/Caps/releases/tag/v2.0.0',
+      body: 'Major runtime upgrade',
+      assets: []
+    };
+    const updates = new AppUpdates({
+      root, version: '1.0.0',
+      fetchImpl: async () => new Response(JSON.stringify([release]))
+    });
+    const snap = await updates.check({ manual: true });
+    assert.equal(snap.state, 'error');
+    assert.equal(snap.requiresFullInstaller, true);
+    assert.equal(snap.availableVersion, '2.0.0');
+    assert.equal(snap.releaseUrl, 'https://github.com/klyde1101/Caps/releases/tag/v2.0.0');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('post-update installed notice appears once on next launch and dismissNotice persists acknowledgement', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-update-notice-'));
+  try {
+    await mkdir(join(root, 'data/updates'), { recursive: true });
+    await writeFile(join(root, 'data/updates/result.json'), JSON.stringify({
+      state: 'installed', version: '1.2.1', message: 'Updated to Caps 1.2.1.'
+    }));
+    const updates = new AppUpdates({ root, version: '1.2.1' });
+    const init = await updates.initialize();
+    assert.equal(init.notice?.kind, 'installed');
+    assert.equal(init.notice?.version, '1.2.1');
+
+    const dismissed = await updates.dismissNotice();
+    assert.equal(dismissed.notice, undefined);
+
+    const reopened = new AppUpdates({ root, version: '1.2.1' });
+    assert.equal((await reopened.initialize()).notice, undefined);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('clean-boot pruneOldRuntimes removes old runtimes and stale update files while keeping active runtime', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-update-prune-'));
+  try {
+    const active = 'app-' + 'b'.repeat(24);
+    const old1 = 'app-' + 'a'.repeat(24);
+    await mkdir(join(root, 'dist', active), { recursive: true });
+    await mkdir(join(root, 'dist', old1), { recursive: true });
+    await mkdir(join(root, 'data/updates/stage-1234'), { recursive: true });
+    await writeFile(join(root, 'dist', active, 'Caps.exe'), 'active');
+    await writeFile(join(root, 'dist', old1, 'Caps.exe'), 'old');
+    await writeFile(join(root, 'data/updates/leftover.part'), 'partial');
+    await writeFile(join(root, 'data/updates/previous-launcher.exe'), 'prev');
+    await writeFile(join(root, 'data/updates/pending-123.completed.json'), '{}');
+    await writeFile(join(root, 'installed-files.txt'),
+      `Caps.exe\r\ndist\\${old1}\\Caps.exe\r\ndist\\${old1}\r\ndist\\${active}\\Caps.exe\r\ndist\\${active}\r\ndist\r\n`);
+
+    const updates = new AppUpdates({ root, version: '1.2.1', currentRuntimeDirectory: `dist/${active}` });
+    await updates.initialize();
+
+    assert.equal(existsSync(join(root, 'dist', active, 'Caps.exe')), true);
+    assert.equal(existsSync(join(root, 'dist', old1)), false);
+    assert.equal(existsSync(join(root, 'data/updates/leftover.part')), false);
+    assert.equal(existsSync(join(root, 'data/updates/previous-launcher.exe')), false);
+    assert.equal(existsSync(join(root, 'data/updates/pending-123.completed.json')), false);
+    assert.equal(existsSync(join(root, 'data/updates/stage-1234')), false);
+    const manifest = await readFile(join(root, 'installed-files.txt'), 'utf8');
+    assert.ok(manifest.includes(`dist\\${active}\\Caps.exe`));
+    assert.ok(!manifest.includes(old1));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('applyOnExit with relaunch spawns detached helper with -Relaunch switch', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'caps-update-relaunch-'));
+  try {
+    const spawned = [];
+    let unrefCalled = false;
+    const updates = new AppUpdates({
+      root, version: '1.0.0', ...fixture(),
+      spawnImpl: (...args) => {
+        spawned.push(args);
+        const child = new EventEmitter();
+        child.unref = () => { unrefCalled = true; };
+        queueMicrotask(() => child.emit('spawn'));
+        return child;
+      }
+    });
+    await updates.check();
+    await updates.applyOnExit({ relaunch: true });
+    assert.equal(spawned.length, 1);
+    assert.equal(spawned[0][1].at(-1), '-Relaunch');
+    assert.equal(spawned[0][2].detached, true);
+    assert.equal(unrefCalled, true);
+    assert.equal(updates.pending, undefined);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('sanitizeReleaseNotes strips HTML and markdown syntax cleanly', () => {
+  const cleaned = sanitizeReleaseNotes('### Release\n**Bold** `code` <img src=x onerror=1> [link](https://example.test)');
+  assert.equal(cleaned, 'Release\nBold code  link');
+  assert.equal(formatBytes(1024 * 1024 * 42.5), '42.5 MB');
+});
+
+test('mountUpdatesAndLegal updates topbar pill, badge, release notes, and action buttons', async () => {
+  const createEl = () => {
+    const listeners = new Map();
+    const attrs = new Map();
+    return {
+      textContent: '', value: 0, checked: false, disabled: false, hidden: true, className: '',
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      addEventListener(t, fn) { listeners.set(t, [...(listeners.get(t) ?? []), fn]); },
+      dispatch(t) { for (const fn of listeners.get(t) ?? []) fn(); }
+    };
+  };
+  const ids = {};
+  for (const id of [
+    '#automatic-updates', '#check-app-update', '#app-update-status', '#app-update-version',
+    '#app-update-progress', '#app-update-progress-wrap', '#app-update-progress-detail',
+    '#download-app-update', '#cancel-app-update', '#restart-app-update', '#open-release-page',
+    '#app-update-last-checked', '#app-update-bg-error', '#app-update-notice', '#app-update-notice-text',
+    '#dismiss-app-update-notice', '#app-update-notes-card', '#app-update-notes-title',
+    '#app-update-notes-date', '#app-update-notes-body', '#update-pill', '#update-pill-label',
+    '#settings-updates-badge', '#legal-document', '#legal-document-content', '#legal-document-status'
+  ]) ids[id] = createEl();
+  const dom = { querySelector: s => ids[s] ?? null };
+  let listener;
+  const calls = [];
+  const api = {
+    onAppUpdate: fn => { listener = fn; },
+    getAppUpdate: async () => ({ state: 'idle', version: '1.2.0', automatic: false, message: 'Idle' }),
+    downloadAppUpdate: async () => { calls.push('download'); return { state: 'downloading', version: '1.2.0', automatic: false, percent: 50, bytesDownloaded: 5 * 1024 ** 2, bytesTotal: 10 * 1024 ** 2, message: 'Downloading…' }; },
+    cancelAppUpdate: async () => { calls.push('cancel'); return { state: 'available', version: '1.2.0', automatic: false, availableVersion: '1.3.0', message: 'Cancelled' }; },
+    restartForUpdate: async () => { calls.push('restart'); return { restarting: true }; },
+    dismissAppUpdateNotice: async () => { calls.push('dismiss'); return { state: 'idle', version: '1.2.0', automatic: true, message: 'Idle' }; },
+    openReleasePage: async url => { calls.push(['open', url]); }
+  };
+  mountUpdatesAndLegal(api, dom);
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(ids['#update-pill'].hidden, true);
+  assert.equal(ids['#settings-updates-badge'].hidden, true);
+
+  listener({
+    state: 'available', version: '1.2.0', automatic: false, availableVersion: '1.3.0',
+    releaseNotes: 'Better updates', publishedAt: '2026-12-01T00:00:00Z',
+    releaseUrl: 'https://github.com/klyde1101/Caps/releases/tag/v1.3.0',
+    message: 'Caps 1.3.0 is available.'
+  });
+  assert.equal(ids['#update-pill'].hidden, false);
+  assert.equal(ids['#update-pill'].getAttribute('data-state'), 'available');
+  assert.equal(ids['#settings-updates-badge'].hidden, false);
+  assert.equal(ids['#download-app-update'].hidden, false);
+  assert.equal(ids['#app-update-notes-card'].hidden, false);
+  assert.equal(ids['#app-update-notes-body'].textContent, 'Better updates');
+
+  ids['#download-app-update'].dispatch('click');
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(ids['#cancel-app-update'].hidden, false);
+  assert.match(ids['#app-update-progress-detail'].textContent, /5\.0 MB \/ 10\.0 MB · 50%/);
+
+  ids['#cancel-app-update'].dispatch('click');
+  await new Promise(r => setTimeout(r, 10));
+
+  listener({ state: 'ready', version: '1.2.0', automatic: true, availableVersion: '1.3.0', message: 'Ready' });
+  assert.equal(ids['#restart-app-update'].hidden, false);
+  assert.equal(ids['#update-pill'].getAttribute('data-state'), 'ready');
+  ids['#restart-app-update'].dispatch('click');
+  await new Promise(r => setTimeout(r, 10));
+
+  listener({ state: 'idle', version: '1.3.0', automatic: true, message: 'Idle', notice: { kind: 'installed', version: '1.3.0', message: 'Updated to Caps 1.3.0.' } });
+  assert.equal(ids['#app-update-notice'].hidden, false);
+  assert.equal(ids['#update-pill'].getAttribute('data-state'), 'installed');
+  ids['#dismiss-app-update-notice'].dispatch('click');
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(ids['#app-update-notice'].hidden, true);
+  assert.deepEqual(calls, ['download', 'cancel', 'restart', 'dismiss']);
 });

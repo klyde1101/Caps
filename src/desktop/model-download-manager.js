@@ -5,7 +5,7 @@ import { createReadStream, existsSync, readFileSync } from 'node:fs';
 import { appendFile, lstat, mkdir, open, readFile, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { whisperxCandidates } from '../whisperx-runner.js';
+import { isPythonExecutable, whisperxCandidates } from '../whisperx-runner.js';
 
 const speechResources = readFileSync(new URL('../speech-resources.json', import.meta.url), 'utf8');
 const WORKER = readFileSync(new URL('../model-download-worker.py', import.meta.url), 'utf8');
@@ -87,9 +87,9 @@ export async function verifyDownload(directory, manifest, signal) {
 }
 
 export class ModelDownloadManager {
-  constructor({ root = process.env.PORTABLE_EXECUTABLE_DIR || resolve(dirname(fileURLToPath(import.meta.url)), '../..'),
+  constructor({ root = process.env.CAPS_APP_ROOT || process.env.PORTABLE_EXECUTABLE_DIR || resolve(dirname(fileURLToPath(import.meta.url)), '../..'),
     onChange = () => {}, fetchImpl = globalThis.fetch, spawnImpl = spawn,
-    findPython = async () => whisperxCandidates({ device: 'cpu' }).find((path) => basename(path).toLowerCase() === 'python.exe' && existsSync(path)),
+    findPython = async () => whisperxCandidates({ device: 'cpu' }).find((path) => isPythonExecutable(path) && existsSync(path)),
     freeBytes = async (directory) => { const info = await statfs(directory); return info.bavail * info.bsize; }, pollMs = 500,
     isModelInUse = () => false } = {}) {
     this.root = resolve(root); this.modelsRoot = join(this.root, 'models');

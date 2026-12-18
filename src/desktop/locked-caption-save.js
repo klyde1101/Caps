@@ -1,11 +1,10 @@
 import {spawn} from 'node:child_process';
 import {readFileSync} from 'node:fs';
-import {basename} from 'node:path';
-import {findWhisperxRuntime} from '../whisperx-runner.js';
+import {findWhisperxRuntime, isPythonExecutable} from '../whisperx-runner.js';
 const source = readFileSync(new URL('./locked-caption-save.py', import.meta.url),'utf8').replace(/^\uFEFF/, '');
 export async function lockedCaptionSave(path, expected, content, {onLocked, executable} = {}) {
   executable ??= (await findWhisperxRuntime({device:'cpu'})).executable;
-  if (basename(executable).toLowerCase() !== 'python.exe') throw Error('The bundled Python runtime is required for safe caption saves.');
+  if (!isPythonExecutable(executable)) throw Error('The bundled Python runtime is required for safe caption saves.');
   return new Promise((resolve,reject)=>{
     const child=spawn(executable,['-u','-c',source],{windowsHide:true,shell:false,env:{...process.env,PYTHONUTF8:'1'},stdio:['pipe','pipe','pipe']});
     let pending='',failure, saved=false, stderr='';

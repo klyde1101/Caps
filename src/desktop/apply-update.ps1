@@ -1,4 +1,4 @@
-param([Parameter(Mandatory=$true)][string]$Record, [switch]$AfterWindowClosed)
+param([Parameter(Mandatory=$true)][string]$Record, [switch]$AfterWindowClosed, [switch]$Relaunch)
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Utility') -ErrorAction Stop
 Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -7,6 +7,7 @@ $updateDirectory = Split-Path -Parent $recordPath
 $resultPath = Join-Path $updateDirectory 'result.json'
 $stage = $null
 $updateLock = $null
+$shouldRelaunch = $false
 $receiptPath = $recordPath + '.completed.json'
 function Write-UpdateJson([string]$Path, $Value) {
     $temporary = $Path + '.' + [guid]::NewGuid().ToString('N') + '.tmp'
@@ -130,10 +131,12 @@ try {
         [IO.File]::Replace($stagedLauncher, $launcher, $backup)
     }
     # Leave the previous runtime intact for recovery. Models, settings, media and Python are untouched.
-    $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Caps'
-    if ((Test-Path -LiteralPath $uninstallKey) -and (Get-ItemProperty -LiteralPath $uninstallKey).InstallLocation -eq $root) {
-        Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value $info.version
-    }
+    try {
+        $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Caps'
+        if ((Test-Path -LiteralPath $uninstallKey) -and (Get-ItemProperty -LiteralPath $uninstallKey).InstallLocation -eq $root) {
+            Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value $info.version
+        }
+    } catch { <# Updating Add/Remove Programs DisplayVersion is best-effort. #> }
     $completed = @{ state='installed'; version=$info.version; message="Updated to Caps $($info.version).";
         record=$recordPath; sha256=$info.sha256; runtimeDirectory=$info.runtimeDirectory;
         launcherSha256=(Get-FileHash -LiteralPath $launcher).Hash.ToLowerInvariant() }
@@ -141,9 +144,13 @@ try {
     Write-UpdateJson $resultPath $completed
     [IO.File]::Delete($recordPath)
     [IO.File]::Delete($archivePath)
+    $shouldRelaunch = $Relaunch
 } catch {
     # Never replace another active helper's result if we could not own the lock.
     if ($updateLock) { Write-UpdateJson $resultPath @{ state='error'; record=$recordPath; message=$_.Exception.Message } }
+    if ($Relaunch -and $launcher -and [IO.File]::Exists($launcher)) {
+        try { Start-Process -FilePath $launcher -WorkingDirectory $root | Out-Null } catch {}
+    }
     exit 1
 } finally {
     if ($updateLock) { $updateLock.Dispose() }
@@ -154,4 +161,7 @@ try {
             try { Remove-Item -LiteralPath $resolvedStage -Recurse -Force -ErrorAction Stop } catch { <# A locked cache can be removed later. #> }
         }
     }
+}
+if ($shouldRelaunch -and $launcher -and [IO.File]::Exists($launcher)) {
+    Start-Process -FilePath $launcher -WorkingDirectory $root | Out-Null
 }

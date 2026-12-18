@@ -82,6 +82,76 @@ body.settings-open {
   z-index: 20;
 }
 
+[data-platform="darwin"] .topbar {
+  padding-left: 86px;
+  padding-right: var(--s-4);
+}
+
+[data-platform="darwin"] [data-device-option="cuda"],
+[data-platform="darwin"] option[value="cuda"] {
+  display: none;
+}
+
+.macos-setup-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  background: rgba(11, 13, 18, 0.92);
+  backdrop-filter: blur(12px);
+  padding: 24px;
+}
+
+.macos-setup-overlay[hidden] {
+  display: none;
+}
+
+.macos-setup-card {
+  width: min(460px, 100%);
+  background: var(--bg-panel, #151922);
+  border: 1px solid var(--line, rgba(255, 255, 255, 0.1));
+  border-radius: 16px;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+}
+
+.macos-setup-card h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.macos-setup-message,
+.macos-setup-meta {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ink-muted, #9aa4b2);
+}
+
+.macos-setup-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.macos-setup-bar-fill {
+  height: 100%;
+  background: var(--accent, #6366f1);
+  transition: width 160ms ease;
+}
+
+.macos-setup-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;
@@ -161,6 +231,58 @@ body.settings-open {
 .runtime-pill[data-state="warning"] {
   border-color: var(--warning-line);
   color: var(--ink);
+}
+
+.update-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: var(--r-control);
+  border: 1px solid var(--line-strong);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--motion-fast) var(--ease-out), border-color var(--motion-fast) var(--ease-out), color var(--motion-fast) var(--ease-out);
+}
+
+.update-pill[hidden] {
+  display: none;
+}
+
+.update-pill:hover {
+  background: var(--bg-elevated);
+  border-color: var(--accent);
+}
+
+.update-pill-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  flex: none;
+}
+
+.update-pill[data-state="ready"],
+.update-pill[data-state="installed"] {
+  border-color: color-mix(in srgb, var(--success) 45%, var(--line));
+}
+
+.update-pill[data-state="ready"] .update-pill-dot,
+.update-pill[data-state="installed"] .update-pill-dot {
+  background: var(--success);
+}
+
+.update-pill[data-state="error"] {
+  border-color: var(--warning-line);
+}
+
+.update-pill[data-state="error"] .update-pill-dot {
+  background: var(--warning);
 }
 
 .github-button {

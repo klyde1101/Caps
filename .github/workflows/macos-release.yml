@@ -1,0 +1,94 @@
+name: macOS Release (Apple Silicon)
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Upload artifacts to GitHub Release"
+        type: boolean
+        default: true
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build & verify macOS WhisperX + FFmpeg runtime
+        run: bash scripts/build-macos-runtime.sh
+
+      - name: Package Caps macOS DMG (arm64)
+        env:
+          # Optional Apple Developer ID secrets; if unset, electron-builder performs ad-hoc signing.
+          CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.MACOS_CSC_LINK != '' }}
+        run: |
+          npm run package:mac
+          VERSION="$(node -p "require('./package.json').version")"
+          DMG_PATH="dist/Caps-${VERSION}-arm64.dmg"
+          test -f "${DMG_PATH}"
+          mkdir -p dist/release
+          cp "${DMG_PATH}" "dist/release/Caps-${VERSION}-arm64.dmg"
+          shasum -a 256 "dist/release/Caps-${VERSION}-arm64.dmg" > "dist/release/Caps-${VERSION}-arm64.dmg.sha256"
+
+      - name: Verify packaged Caps.app bundle
+        run: |
+          APP_PATH="dist/mac-arm64/Caps.app"
+          test -d "${APP_PATH}"
+          test -f "${APP_PATH}/Contents/MacOS/Caps"
+          codesign --verify --deep --strict "${APP_PATH}" || true
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: caps-macos-arm64
+          path: |
+            dist/release/Caps-*-arm64.dmg
+            dist/release/Caps-*-arm64.dmg.sha256
+            dist/release/Caps-*-Runtime-darwin-arm64.tar.gz
+            dist/release/Caps-*-Runtime-darwin-arm64.tar.gz.sha256
+
+      - name: Attach macOS assets to GitHub Release
+        if: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish_release }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="v${VERSION}"
+          if ! gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release create "${TAG}" --draft --title "Caps ${VERSION}" --notes "Caps ${VERSION} release (macOS Apple Silicon assets attached by CI)."
+          fi
+          gh release upload "${TAG}" \
+            "dist/release/Caps-${VERSION}-arm64.dmg" \
+            "dist/release/Caps-${VERSION}-arm64.dmg.sha256" \
+            "dist/release/Caps-${VERSION}-Runtime-darwin-arm64.tar.gz" \
+            "dist/release/Caps-${VERSION}-Runtime-darwin-arm64.tar.gz.sha256" \
+            --clobber

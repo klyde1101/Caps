@@ -3,6 +3,9 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 const channels = Object.freeze({
   GET_LEGAL_DOCUMENT: 'caps:get-legal-document',
   GET_APP_UPDATE: 'caps:get-app-update', CHECK_APP_UPDATE: 'caps:check-app-update',
+  DOWNLOAD_APP_UPDATE: 'caps:download-app-update', CANCEL_APP_UPDATE: 'caps:cancel-app-update',
+  RESTART_FOR_UPDATE: 'caps:restart-for-update', DISMISS_APP_UPDATE_NOTICE: 'caps:dismiss-app-update-notice',
+  OPEN_RELEASE_PAGE: 'caps:open-release-page',
   SET_AUTO_UPDATE: 'caps:set-auto-update', APP_UPDATE_CHANGED: 'caps:app-update-changed',
   GET_MODEL_DOWNLOADS: 'caps:get-model-downloads', INSTALL_MODEL: 'caps:install-model',
   DELETE_MODEL: 'caps:delete-model',
@@ -30,7 +33,11 @@ const channels = Object.freeze({
   GET_SETTINGS: 'caps:get-settings',
   SAVE_SETTINGS: 'caps:save-settings',
   OPEN_OUTPUT_FOLDER: 'caps:open-output-folder',
-  COPY_TEXT: 'caps:copy-text'
+  COPY_TEXT: 'caps:copy-text',
+  GET_MACOS_RUNTIME: 'caps:get-macos-runtime',
+  INSTALL_MACOS_RUNTIME: 'caps:install-macos-runtime',
+  CANCEL_MACOS_RUNTIME: 'caps:cancel-macos-runtime',
+  MACOS_RUNTIME_CHANGED: 'caps:macos-runtime-changed'
 });
 
 async function invoke(channel, ...args) {
@@ -49,9 +56,19 @@ function subscribe(channel, listener) {
 }
 
 contextBridge.exposeInMainWorld('caps', Object.freeze({
+  platform: process.platform,
+  getMacosRuntime: () => invoke(channels.GET_MACOS_RUNTIME),
+  installMacosRuntime: () => invoke(channels.INSTALL_MACOS_RUNTIME),
+  cancelMacosRuntime: () => invoke(channels.CANCEL_MACOS_RUNTIME),
+  onMacosRuntime: (listener) => subscribe(channels.MACOS_RUNTIME_CHANGED, listener),
   getLegalDocument: id => invoke(channels.GET_LEGAL_DOCUMENT, id),
   getAppUpdate: () => invoke(channels.GET_APP_UPDATE),
   checkAppUpdate: () => invoke(channels.CHECK_APP_UPDATE),
+  downloadAppUpdate: () => invoke(channels.DOWNLOAD_APP_UPDATE),
+  cancelAppUpdate: () => invoke(channels.CANCEL_APP_UPDATE),
+  restartForUpdate: () => invoke(channels.RESTART_FOR_UPDATE),
+  dismissAppUpdateNotice: () => invoke(channels.DISMISS_APP_UPDATE_NOTICE),
+  openReleasePage: url => invoke(channels.OPEN_RELEASE_PAGE, url),
   setAutoUpdate: automatic => invoke(channels.SET_AUTO_UPDATE, automatic),
   onAppUpdate: listener => subscribe(channels.APP_UPDATE_CHANGED, listener),
   createMediaPreview: token => invoke(channels.CREATE_MEDIA_PREVIEW, token),

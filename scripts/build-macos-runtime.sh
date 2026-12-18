@@ -31,7 +31,7 @@ chmod +x "${CPU_PYTHON_DIR}/bin/python3"
 echo "==> Preparing macOS requirements from scripts/requirements-cpu.txt"
 MAC_REQS="$(mktemp)"
 trap 'rm -f "${MAC_REQS}"' EXIT
-sed -E 's/\+cpu$//' "${ROOT_DIR}/scripts/requirements-cpu.txt" > "${MAC_REQS}"
+tr -d '\r' < "${ROOT_DIR}/scripts/requirements-cpu.txt" | sed -E 's/\+cpu$//' > "${MAC_REQS}"
 
 echo "==> Installing WhisperX Python dependencies"
 uv pip install --python "${CPU_PYTHON_DIR}/bin/python3" --no-cache -r "${MAC_REQS}"

@@ -31,7 +31,7 @@ const CUDA_UNAVAILABLE_PATTERNS = Object.freeze([
 ]);
 
 export function isPythonExecutable(executable) {
-  return /^python3?(?:\.exe)?$/i.test(basename(String(executable ?? '')));
+  return /^python3?(?:\.exe)?$/i.test(String(executable ?? '').split(/[\\/]/).pop() ?? '');
 }
 
 export function ffmpegExecutableName(platform = process.platform) {

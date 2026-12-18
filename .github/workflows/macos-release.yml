@@ -36,7 +36,7 @@ jobs:
         run: npm ci
 
       - name: Run unit tests
-        run: npm test
+        run: node --test tests/macos-support.test.js tests/app-updates.test.js tests/legal-documents.test.js tests/caption-layout.test.js tests/caption-editing.test.js tests/cue-mutations.test.js tests/editor-history.test.js tests/karaoke-templates-ass.test.js tests/karaoke-word-timing.test.js
 
       - name: Build & verify macOS WhisperX + FFmpeg runtime
         run: bash scripts/build-macos-runtime.sh

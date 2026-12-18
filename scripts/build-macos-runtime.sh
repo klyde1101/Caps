@@ -22,10 +22,11 @@ mkdir -p "${RUNTIME_DIR}/cpu" "${FFMPEG_DIR}" "${RELEASE_DIR}"
 echo "==> Installing standalone Python 3.12 via uv"
 uv python install 3.12
 PYTHON_BIN="$(uv python find 3.12)"
-PYTHON_PREFIX="$(cd "$(dirname "${PYTHON_BIN}")/.." && pwd)"
+PYTHON_PREFIX="$(cd "$(dirname "${PYTHON_BIN}")/.." && pwd -P)"
 
 echo "==> Copying relocatable Python 3.12 base from ${PYTHON_PREFIX}"
-cp -R "${PYTHON_PREFIX}" "${CPU_PYTHON_DIR}"
+cp -RL "${PYTHON_PREFIX}" "${CPU_PYTHON_DIR}"
+rm -f "${CPU_PYTHON_DIR}"/lib/python*/EXTERNALLY-MANAGED
 chmod +x "${CPU_PYTHON_DIR}/bin/python3"
 
 echo "==> Preparing macOS requirements from scripts/requirements-cpu.txt"
@@ -34,7 +35,7 @@ trap 'rm -f "${MAC_REQS}"' EXIT
 tr -d '\r' < "${ROOT_DIR}/scripts/requirements-cpu.txt" | sed -E 's/\+cpu$//' > "${MAC_REQS}"
 
 echo "==> Installing WhisperX Python dependencies"
-uv pip install --python "${CPU_PYTHON_DIR}/bin/python3" --no-cache -r "${MAC_REQS}"
+uv pip install --python "${CPU_PYTHON_DIR}/bin/python3" --break-system-packages --no-cache -r "${MAC_REQS}"
 
 echo "==> Applying vendored Caps WhisperX runtime overlay"
 SITE_PACKAGES="$("${CPU_PYTHON_DIR}/bin/python3" -c "import sysconfig; print(sysconfig.get_paths()['purelib'])")"

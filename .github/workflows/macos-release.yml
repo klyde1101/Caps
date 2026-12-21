@@ -43,7 +43,7 @@ jobs:
 
       - name: Package Caps macOS DMG (arm64)
         env:
-          # Optional Apple Developer ID secrets; if unset, electron-builder performs ad-hoc signing.
+          # Optional Apple Developer ID secrets; if unset, package unpacked first and ad-hoc sign Caps.app before creating the DMG.
           CSC_LINK: ${{ secrets.MACOS_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -51,10 +51,16 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           CSC_IDENTITY_AUTO_DISCOVERY: ${{ secrets.MACOS_CSC_LINK != '' }}
         run: |
+          APP_PATH="dist/mac-arm64/Caps.app"
           if [ -z "${CSC_LINK:-}" ]; then
             unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            npx electron-builder --mac dir --arm64 --publish never
+            codesign --force --deep --sign - "${APP_PATH}"
+            codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
+            npx electron-builder --mac dmg --arm64 --prepackaged "${APP_PATH}" --publish never
+          else
+            npm run package:mac
           fi
-          npm run package:mac
           VERSION="$(node -p "require('./package.json').version")"
           DMG_PATH="dist/Caps-${VERSION}-arm64.dmg"
           test -f "${DMG_PATH}"
@@ -64,10 +70,22 @@ jobs:
 
       - name: Verify packaged Caps.app bundle
         run: |
+          VERSION="$(node -p "require('./package.json').version")"
           APP_PATH="dist/mac-arm64/Caps.app"
+          DMG_PATH="dist/release/Caps-${VERSION}-arm64.dmg"
           test -d "${APP_PATH}"
           test -f "${APP_PATH}/Contents/MacOS/Caps"
-          codesign --verify --deep --strict "${APP_PATH}" || true
+          codesign --verify --deep --strict --verbose=2 "${APP_PATH}"
+
+          MOUNT_DIR="$(mktemp -d)"
+          cleanup() {
+            hdiutil detach "${MOUNT_DIR}" -quiet || true
+            rmdir "${MOUNT_DIR}" || true
+          }
+          trap cleanup EXIT
+          hdiutil attach "${DMG_PATH}" -mountpoint "${MOUNT_DIR}" -nobrowse -readonly -quiet
+          test -d "${MOUNT_DIR}/Caps.app"
+          codesign --verify --deep --strict --verbose=2 "${MOUNT_DIR}/Caps.app"
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4

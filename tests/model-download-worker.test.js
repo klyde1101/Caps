@@ -113,3 +113,151 @@ exec(compile(open(worker,encoding='utf-8').read(),worker,'exec'),{'__name__':'__
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('Happy Eyeballs falls back from stalled IPv6 candidates to IPv4 within ~250ms', { skip: !existsSync(python) }, async () => {
+  const code = String.raw`import errno, importlib.util, selectors, socket, sys, threading, time
+from unittest.mock import patch
+spec = importlib.util.spec_from_file_location('worker', sys.argv[1])
+worker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker)
+
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.bind(('127.0.0.1', 0))
+server.listen(4)
+port = server.getsockname()[1]
+stop = False
+def accept_loop():
+  server.settimeout(0.1)
+  while not stop:
+    try:
+      conn, _ = server.accept()
+      conn.close()
+    except socket.timeout:
+      pass
+    except OSError:
+      break
+t = threading.Thread(target=accept_loop, daemon=True)
+t.start()
+
+class StalledIPv6Socket:
+  def __init__(self):
+    self.closed = False
+    self.timeout = None
+  def setsockopt(self, *args): pass
+  def setblocking(self, flag): pass
+  def settimeout(self, t): self.timeout = t
+  def bind(self, addr): pass
+  def connect_ex(self, sa): return errno.EINPROGRESS
+  def getsockopt(self, level, opt): return 0
+  def close(self): self.closed = True
+
+real_socket = socket.socket
+real_selector_cls = selectors.DefaultSelector
+real_getaddrinfo = socket.getaddrinfo
+stalled_sockets = []
+
+class HybridSelector:
+  def __init__(self):
+    self._real = real_selector_cls()
+    self._fake = set()
+  def register(self, fileobj, events, data=None):
+    if isinstance(fileobj, StalledIPv6Socket):
+      self._fake.add(fileobj)
+      return None
+    return self._real.register(fileobj, events, data)
+  def unregister(self, fileobj):
+    if isinstance(fileobj, StalledIPv6Socket):
+      self._fake.discard(fileobj)
+      return None
+    return self._real.unregister(fileobj)
+  def select(self, timeout=None):
+    if not self._real.get_map():
+      if timeout:
+        time.sleep(min(timeout, 0.3))
+      return []
+    return self._real.select(timeout)
+  def close(self):
+    self._fake.clear()
+    self._real.close()
+
+def fake_socket(af=socket.AF_INET, *args, **kwargs):
+  if af == socket.AF_INET6:
+    s = StalledIPv6Socket()
+    stalled_sockets.append(s)
+    return s
+  return real_socket(af, *args, **kwargs)
+
+def fake_getaddrinfo(host, p, family=0, socktype=0, proto=0, flags=0):
+  return [
+    (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', ('::1', p, 0, 0)),
+    (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', ('::1', p, 0, 0)),
+    (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', ('::1', p, 0, 0)),
+    (socket.AF_INET6, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', ('::1', p, 0, 0)),
+    (socket.AF_INET, socket.SOCK_STREAM, socket.IPPROTO_TCP, '', ('127.0.0.1', port)),
+  ]
+
+import urllib3.util.connection as u3_conn
+orig_sock_cc = socket.create_connection
+orig_u3_cc = u3_conn.create_connection
+try:
+  worker.install_happy_eyeballs()
+  with patch.object(socket, 'socket', side_effect=fake_socket), \
+       patch.object(selectors, 'DefaultSelector', HybridSelector), \
+       patch.object(socket, 'getaddrinfo', side_effect=fake_getaddrinfo):
+    t0 = time.monotonic()
+    s1 = socket.create_connection(('huggingface.test', port), timeout=10)
+    d1 = time.monotonic() - t0
+    s1.close()
+    assert d1 < 1.0, f'socket.create_connection too slow: {d1:.3f}s'
+
+    t0 = time.monotonic()
+    s2 = u3_conn.create_connection(('huggingface.test', port), timeout=10)
+    d2 = time.monotonic() - t0
+    s2.close()
+    assert d2 < 1.0, f'urllib3 create_connection too slow: {d2:.3f}s'
+
+    assert stalled_sockets and all(s.closed for s in stalled_sockets), 'Abandoned IPv6 sockets must be closed'
+    print(f'happy-eyeballs-ok d1={d1:.3f}s d2={d2:.3f}s')
+finally:
+  socket.create_connection = orig_sock_cc
+  u3_conn.create_connection = orig_u3_cc
+  stop = True
+  server.close()
+  t.join(timeout=1.0)
+`;
+  const result = await run(python, ['-B', '-c', code, worker], { windowsHide: true, timeout: 10000 });
+  assert.match(result.stdout, /happy-eyeballs-ok/);
+});
+
+test('configure_tls_certificates populates SSL_CERT_FILE from certifi when missing or invalid and preserves custom bundles', { skip: !existsSync(python) }, async () => {
+  const code = String.raw`import importlib.util, os, pathlib, sys, tempfile, certifi
+spec = importlib.util.spec_from_file_location('worker', sys.argv[1])
+worker = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(worker)
+
+expected = certifi.where()
+assert os.path.isfile(expected)
+
+for bad in (None, '/var/empty/cert.pem'):
+  os.environ.pop('SSL_CERT_FILE', None)
+  os.environ.pop('REQUESTS_CA_BUNDLE', None)
+  if bad is not None:
+    os.environ['SSL_CERT_FILE'] = bad
+  worker.configure_tls_certificates()
+  assert os.environ['SSL_CERT_FILE'] == expected
+  assert os.environ['REQUESTS_CA_BUNDLE'] == expected
+
+with tempfile.NamedTemporaryFile(delete=False) as custom:
+  custom_path = custom.name
+try:
+  os.environ['SSL_CERT_FILE'] = custom_path
+  os.environ.pop('REQUESTS_CA_BUNDLE', None)
+  worker.configure_tls_certificates()
+  assert os.environ['SSL_CERT_FILE'] == custom_path
+  print('tls-certs-ok')
+finally:
+  os.unlink(custom_path)
+`;
+  const result = await run(python, ['-B', '-c', code, worker], { windowsHide: true, timeout: 10000 });
+  assert.match(result.stdout, /tls-certs-ok/);
+});

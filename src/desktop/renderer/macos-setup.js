@@ -20,11 +20,17 @@ export async function initMacosSetup() {
   const retryBtn = overlay.querySelector('[data-setup-retry]');
   const cancelBtn = overlay.querySelector('[data-setup-cancel]');
 
+  let neededInstall = false;
   const render = (snapshot) => {
     if (!snapshot || snapshot.state === 'ready') {
       overlay.hidden = true;
+      if (snapshot?.state === 'ready' && neededInstall) {
+        neededInstall = false;
+        window.dispatchEvent(new CustomEvent('caps:macos-runtime-ready'));
+      }
       return;
     }
+    neededInstall = true;
     overlay.hidden = false;
     const busy = snapshot.state === 'checking' || snapshot.state === 'downloading'
       || snapshot.state === 'verifying' || snapshot.state === 'extracting';

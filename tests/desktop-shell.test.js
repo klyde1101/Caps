@@ -387,6 +387,7 @@ test('renderer declares a restrictive CSP and uses only the preload API', async 
   const preload = await readFile(join(projectRoot, 'src', 'desktop', 'preload.cjs'), 'utf8');
   assert.match(html, /default-src 'self'/);
   assert.match(html, /connect-src 'none'/);
+  assert.doesNotMatch(html, /\sstyle=/i);
   assert.doesNotMatch(renderer, /require\s*\(|node:/);
   assert.match(renderer, /window\.caps\.startQueue/);
   assert.match(renderer, /window\.caps\.getPreview/);

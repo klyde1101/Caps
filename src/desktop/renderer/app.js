@@ -215,6 +215,10 @@ window.addEventListener('focus', () => {
   if (!batchRunning && settings.device !== 'cpu' && selectedFiles.length) void loadStartupDiagnostics(true);
 });
 
+window.addEventListener('caps:macos-runtime-ready', () => {
+  void loadStartupDiagnostics(true);
+});
+
 function updateReadyStatus() { updateGenerateButton(); }
 
 function updateStudioChrome() {
